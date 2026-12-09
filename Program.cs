@@ -97,9 +97,12 @@ internal static unsafe class Program
                     suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
                 View.OnDpiChanged((uint)HiWord(wParam));
                 return 0;
-            case WM_SYSCOMMAND:
-                if (AppMenu.OnSysCommand(hwnd, wParam, View)) return 0;
+            case WM_COMMAND:
+                if (AppMenu.OnCommand(hwnd, (uint)LoWord(wParam), View)) return 0;
                 break;
+            case WM_INITMENUPOPUP:
+                AppMenu.OnInitMenuPopup(wParam, View);
+                return 0;
             case AppMenu.WM_UPDATE_CHECKED:
                 AppMenu.OnUpdateChecked(hwnd);
                 return 0;

@@ -32,11 +32,13 @@ internal static unsafe class Native
     public const uint WM_MOUSEWHEEL = 0x020A;
     public const uint WM_DROPFILES = 0x0233;
     public const uint WM_DPICHANGED = 0x02E0;
-    public const uint WM_SYSCOMMAND = 0x0112;
+    public const uint WM_CLOSE = 0x0010;
+    public const uint WM_COMMAND = 0x0111;
+    public const uint WM_INITMENUPOPUP = 0x0117;
     public const uint WM_APP = 0x8000;
 
-    // System menu
-    public const uint MF_STRING = 0x0, MF_SEPARATOR = 0x800;
+    // Menus
+    public const uint MF_STRING = 0x0, MF_UNCHECKED = 0x0, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800;
     public const int IDI_APPLICATION = 32512;
 
     // Scroll bar
@@ -193,7 +195,10 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] public static extern int SetProcessDpiAwarenessContext(nint context);
     [DllImport("user32", ExactSpelling = true)] public static extern nint LoadIconW(nint instance, char* name);
-    [DllImport("user32", ExactSpelling = true)] public static extern nint GetSystemMenu(nint hwnd, int revert);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint CreateMenu();
+    [DllImport("user32", ExactSpelling = true)] public static extern nint CreatePopupMenu();
+    [DllImport("user32", ExactSpelling = true)] public static extern int SetMenu(nint hwnd, nint menu);
+    [DllImport("user32", ExactSpelling = true)] public static extern uint CheckMenuItem(nint menu, uint id, uint check);
     [DllImport("user32", ExactSpelling = true)] public static extern int AppendMenuW(nint menu, uint flags, nuint id, char* text);
     [DllImport("user32", ExactSpelling = true)] public static extern int PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
 

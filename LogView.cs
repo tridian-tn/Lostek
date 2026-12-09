@@ -372,10 +372,30 @@ internal sealed unsafe class LogView
         Changed();
     }
 
-    private void GoTop()
+    /// <summary>
+    /// Gets whether the view is following the end of the file.
+    /// </summary>
+    public bool Following => _follow;
+
+    public void GoTop()
     {
         _follow = false;
         _top = 0;
+        Changed();
+    }
+
+    /// <summary>
+    /// Starts following the tail, or stops where it is if it's already following.
+    /// </summary>
+    public void ToggleFollow()
+    {
+        if (!_follow)
+        {
+            GoTail();
+            return;
+        }
+
+        _follow = false;
         Changed();
     }
 
@@ -452,7 +472,7 @@ internal sealed unsafe class LogView
         }
     }
 
-    private void ShowOpenDialog()
+    public void ShowOpenDialog()
     {
         const int size = 1024;
         char* path = stackalloc char[size];

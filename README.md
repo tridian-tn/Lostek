@@ -26,7 +26,7 @@ Neither needs .NET installed.
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-Right-click the title bar (or press Alt+Space) for **Edit highlight rules**, **Check for updates** and **About Lostek**. The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The menu bar has **File** (Open, Exit), **View** (Follow tail, Go to top, Edit highlight rules) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
 ## Highlight rules
 
