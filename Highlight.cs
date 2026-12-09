@@ -1,46 +1,23 @@
 using System.Globalization;
-using System.Text;
 
 namespace Lostek;
 
 /// <summary>
-/// Colours a whole line when it contains some text, ignoring ASCII case. Colours are Win32
+/// Colours a whole line when it contains some text, ignoring case. Colours are Win32
 /// COLORREFs (0x00BBGGRR); null means the view's normal colour.
 /// </summary>
-/// <param name="Needle">The text to look for, as UTF-8</param>
+/// <param name="Needle">The text to look for</param>
 /// <param name="Fore">The text colour</param>
 /// <param name="Back">The background colour</param>
-internal readonly record struct HighlightRule(byte[] Needle, uint? Fore, uint? Back)
+internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? Back)
 {
-    public bool Matches(ReadOnlySpan<byte> line)
-    {
-        var needle = Needle.AsSpan();
-        int first = needle[0] | 0x20;
-        for (int i = 0; i <= line.Length - needle.Length; i++)
-        {
-            if ((line[i] | 0x20) == first && EqualsIgnoreAsciiCase(line.Slice(i, needle.Length), needle)) return true;
-        }
-
-        return false;
-    }
-
     /// <summary>
-    /// Compares bytes, treating ASCII letters as equal whatever their case. Anything else,
-    /// including UTF-8 sequences, has to match exactly.
+    /// Matches against decoded text rather than bytes, so a rule works the same whatever
+    /// encoding the file's in.
     /// </summary>
-    private static bool EqualsIgnoreAsciiCase(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
-    {
-        for (int i = 0; i < a.Length; i++)
-        {
-            int x = a[i], y = b[i];
-            if (x == y) continue;
-
-            int lower = x | 0x20;
-            if (lower != (y | 0x20) || lower < 'a' || lower > 'z') return false;
-        }
-
-        return true;
-    }
+    /// <param name="line">The line's text</param>
+    /// <returns>True if the line contains the rule's text</returns>
+    public bool Matches(ReadOnlySpan<char> line) => line.Contains(Needle, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -131,7 +108,7 @@ internal sealed class HighlightRules
             string[] parts = line.Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 3 && TryParseColour(parts[0], out uint? back) && TryParseColour(parts[1], out uint? fore))
             {
-                rules.Add(new HighlightRule(Encoding.UTF8.GetBytes(parts[2]), fore, back));
+                rules.Add(new HighlightRule(parts[2], fore, back));
             }
             else
             {

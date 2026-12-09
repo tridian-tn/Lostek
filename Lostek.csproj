@@ -20,4 +20,9 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+    <InternalsVisibleTo Include="Lostek.Tests" />
+  </ItemGroup>
+
 </Project>

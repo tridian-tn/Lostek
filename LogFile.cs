@@ -1,16 +1,33 @@
+using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using static Lostek.Native;
 
 namespace Lostek;
 
 /// <summary>
+/// How a file's text is stored. UTF-8 also covers ASCII and ANSI: their newlines are the same
+/// single byte, and the view decides how to show the other bytes.
+/// </summary>
+internal enum TextEncoding
+{
+    Utf8,
+    Utf16LittleEndian,
+    Utf16BigEndian,
+}
+
+/// <summary>
 /// A log file read in place. Nothing is cached beyond one scan buffer: every question about
 /// line positions is answered by reading the few kilobytes around the position asked about,
 /// so memory use doesn't depend on the file's size.
 /// </summary>
+/// <remarks>
+/// In UTF-16 files every offset this hands out is even, so a newline is always found as a
+/// whole character and never as a stray 0x0A byte inside some other character.
+/// </remarks>
 internal sealed unsafe class LogFile : IDisposable
 {
     private const int ChunkSize = 64 * 1024;
+    private const int SniffSize = 4096;
 
     /// <summary>
     /// The furthest a line search will read before giving up. It only matters for files with
@@ -21,6 +38,8 @@ internal sealed unsafe class LogFile : IDisposable
 
     private readonly byte[] _scan = new byte[ChunkSize];
     private SafeFileHandle _handle;
+    private long _rawLength = -1;
+    private bool _encodingKnown;
 
     /// <summary>
     /// Opens the file without locking it, so whoever's writing it can keep writing, rename it or delete it.
@@ -30,22 +49,48 @@ internal sealed unsafe class LogFile : IDisposable
     {
         Path = System.IO.Path.GetFullPath(path);
         _handle = Open(Path);
-        Length = RandomAccess.GetLength(_handle);
+        Refresh();
     }
 
     public string Path { get; }
 
+    public TextEncoding Encoding { get; private set; }
+
     /// <summary>
-    /// Gets the length as of the last <see cref="Refresh"/>. Everything else works to this
-    /// length, so a half-written line at the end isn't shown until the next poll.
+    /// Gets the number of bytes in one character unit: 1 for UTF-8, 2 for UTF-16.
+    /// </summary>
+    public int UnitSize => Encoding == TextEncoding.Utf8 ? 1 : 2;
+
+    /// <summary>
+    /// Gets the length of the text as of the last <see cref="Refresh"/>. A run of nulls at the
+    /// end isn't counted: some loggers (IIS, for one) make the file bigger in advance and then
+    /// write over the nulls, and until they do there's nothing there to show.
     /// </summary>
     public long Length { get; private set; }
 
     /// <summary>
-    /// Re-reads the length from the open handle.
+    /// Re-reads the length from the open handle, and finds where the text ends.
     /// </summary>
     /// <returns>The new length</returns>
-    public long Refresh() => Length = RandomAccess.GetLength(_handle);
+    public long Refresh()
+    {
+        long raw = RandomAccess.GetLength(_handle);
+        if (!_encodingKnown || raw < Length) DetectEncoding(raw);
+
+        if (raw != _rawLength)
+        {
+            // The file's size changed (or this is the first look), so work back from its new end.
+            _rawLength = raw;
+            Length = TextEndBefore(raw);
+        }
+        else if (Length < raw)
+        {
+            // Same size but there's padding: text may have been written over some of it.
+            Length = TextEndAfter(Length, raw);
+        }
+
+        return Length;
+    }
 
     /// <summary>
     /// Checks whether the path now names a different file from the one that's open, which is
@@ -73,7 +118,10 @@ internal sealed unsafe class LogFile : IDisposable
 
         _handle.Dispose();
         _handle = fresh;
-        Length = RandomAccess.GetLength(_handle);
+        _rawLength = -1;
+        _encodingKnown = false;
+        Length = 0;
+        Refresh();
         return true;
     }
 
@@ -92,12 +140,25 @@ internal sealed unsafe class LogFile : IDisposable
     }
 
     /// <summary>
-    /// Finds the start of the line holding the byte just before <paramref name="position"/>,
+    /// Finds the first newline in bytes read from a line start (or any offset this class handed out).
+    /// </summary>
+    /// <param name="bytes">The bytes to search</param>
+    /// <returns>The newline's byte offset within <paramref name="bytes"/>, or -1</returns>
+    public int IndexOfNewline(ReadOnlySpan<byte> bytes)
+    {
+        if (Encoding == TextEncoding.Utf8) return bytes.IndexOf((byte)'\n');
+
+        int index = MemoryMarshal.Cast<byte, char>(bytes).IndexOf(NewlineUnit);
+        return index < 0 ? -1 : index * 2;
+    }
+
+    /// <summary>
+    /// Finds the start of the line holding the character just before <paramref name="position"/>,
     /// which turns any byte offset (a scroll bar position, say) into a line start.
     /// </summary>
     /// <param name="position">A byte offset</param>
     /// <returns>The start of that line</returns>
-    public long LineStartAt(long position) => WalkBack(Math.Min(position, Length), 1);
+    public long LineStartAt(long position) => WalkBack(AlignDown(Math.Min(position, Length)), 1);
 
     /// <summary>
     /// Finds the start of the line <paramref name="count"/> lines above a given line.
@@ -105,7 +166,7 @@ internal sealed unsafe class LogFile : IDisposable
     /// <param name="lineStart">The start of a line</param>
     /// <param name="count">How many lines to go back</param>
     /// <returns>The start of the earlier line, or 0 if the file starts first</returns>
-    public long LinesBack(long lineStart, int count) => lineStart == 0 ? 0 : WalkBack(lineStart - 1, count);
+    public long LinesBack(long lineStart, int count) => lineStart == 0 ? 0 : WalkBack(lineStart - UnitSize, count);
 
     /// <summary>
     /// Finds the start of the line <paramref name="count"/> lines below a given line.
@@ -126,13 +187,13 @@ internal sealed unsafe class LogFile : IDisposable
             var span = _scan.AsSpan(0, read);
             int consumed = 0;
             int index;
-            while ((index = span[consumed..].IndexOf((byte)'\n')) >= 0)
+            while ((index = IndexOfNewline(span[consumed..])) >= 0)
             {
-                consumed += index + 1;
+                consumed += index + UnitSize;
                 if (++found == count)
                 {
                     long next = position + consumed;
-                    return next < Length ? next : -1;
+                    return next + UnitSize <= Length ? next : -1;
                 }
             }
 
@@ -150,20 +211,31 @@ internal sealed unsafe class LogFile : IDisposable
     /// <returns>The start of that line</returns>
     public long TailStart(int count)
     {
-        long end = Length;
+        long end = AlignDown(Length);
         if (end == 0) return 0;
 
         // A trailing newline ends the last line; it doesn't start an empty one after it.
-        Span<byte> last = stackalloc byte[1];
-        if (Read(end - 1, last) == 1 && last[0] == (byte)'\n') end--;
+        Span<byte> last = stackalloc byte[2];
+        int unit = UnitSize;
+        if (Read(end - unit, last[..unit]) == unit && IndexOfNewline(last[..unit]) == 0) end -= unit;
 
         return WalkBack(end, count);
     }
 
+    public void Dispose() => _handle.Dispose();
+
     /// <summary>
-    /// Finds the byte after the <paramref name="count"/>th last newline before <paramref name="end"/>.
+    /// Gets the newline character as it sits in memory after a UTF-16 file's bytes are cast to
+    /// chars. Windows is little-endian, so in a big-endian file it comes out byte-swapped.
     /// </summary>
-    /// <param name="end">Where to start searching backwards from (exclusive)</param>
+    private char NewlineUnit => Encoding == TextEncoding.Utf16BigEndian ? (char)0x0A00 : '\n';
+
+    private long AlignDown(long position) => position & ~(long)(UnitSize - 1);
+
+    /// <summary>
+    /// Finds the character after the <paramref name="count"/>th last newline before <paramref name="end"/>.
+    /// </summary>
+    /// <param name="end">Where to start searching backwards from (exclusive, and aligned)</param>
     /// <param name="count">Which newline, counting back from the end, to stop at</param>
     /// <returns>The offset just after that newline, or 0 if there aren't that many</returns>
     private long WalkBack(long end, int count)
@@ -177,9 +249,9 @@ internal sealed unsafe class LogFile : IDisposable
             var span = _scan.AsSpan(0, Read(start, _scan.AsSpan(0, size)));
 
             int index;
-            while ((index = span.LastIndexOf((byte)'\n')) >= 0)
+            while ((index = LastIndexOfNewline(span)) >= 0)
             {
-                if (++found == count) return start + index + 1;
+                if (++found == count) return start + index + UnitSize;
                 span = span[..index];
             }
 
@@ -187,6 +259,108 @@ internal sealed unsafe class LogFile : IDisposable
         }
 
         return limit;
+    }
+
+    private int LastIndexOfNewline(ReadOnlySpan<byte> bytes)
+    {
+        if (Encoding == TextEncoding.Utf8) return bytes.LastIndexOf((byte)'\n');
+
+        int index = MemoryMarshal.Cast<byte, char>(bytes).LastIndexOf(NewlineUnit);
+        return index < 0 ? -1 : index * 2;
+    }
+
+    /// <summary>
+    /// Finds where the text ends by skipping back over any nulls at the end of the file.
+    /// </summary>
+    /// <param name="raw">The file's size on disk</param>
+    /// <returns>The offset just after the last character that isn't a null</returns>
+    private long TextEndBefore(long raw)
+    {
+        long end = raw;
+        while (end > 0)
+        {
+            int size = (int)Math.Min(ChunkSize, end);
+            long start = end - size;
+            int read = RandomAccess.Read(_handle, _scan.AsSpan(0, size), start);
+            int index = _scan.AsSpan(0, read).LastIndexOfAnyExcept((byte)0);
+            if (index >= 0) return AlignUp(start + index + 1, raw);
+            end = start;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Finds how far text has been written into the padding after <paramref name="from"/>,
+    /// stopping at the first chunk that's still all nulls.
+    /// </summary>
+    /// <param name="from">The current end of the text</param>
+    /// <param name="raw">The file's size on disk</param>
+    /// <returns>The new end of the text</returns>
+    private long TextEndAfter(long from, long raw)
+    {
+        long end = from;
+        long position = from;
+        while (position < raw)
+        {
+            int read = RandomAccess.Read(_handle, _scan.AsSpan(0, (int)Math.Min(ChunkSize, raw - position)), position);
+            if (read == 0) break;
+
+            int index = _scan.AsSpan(0, read).LastIndexOfAnyExcept((byte)0);
+            if (index < 0) break;
+
+            end = position + index + 1;
+            position += read;
+        }
+
+        return AlignUp(end, raw);
+    }
+
+    /// <summary>
+    /// Rounds a text end up to a whole character, so the last UTF-16 character isn't cut in half
+    /// when its second byte happens to be a zero.
+    /// </summary>
+    private long AlignUp(long position, long raw) => Math.Min(raw, AlignDown(position + UnitSize - 1));
+
+    /// <summary>
+    /// Works out the encoding from a byte-order mark, or failing that from where the zero bytes
+    /// fall: ASCII text in UTF-16 has a zero in every other byte.
+    /// </summary>
+    /// <param name="raw">The file's size on disk</param>
+    private void DetectEncoding(long raw)
+    {
+        Encoding = TextEncoding.Utf8;
+        int read = RandomAccess.Read(_handle, _scan.AsSpan(0, (int)Math.Min(SniffSize, raw)), 0);
+        var sample = _scan.AsSpan(0, read);
+
+        // Wait for some text before deciding, or an empty file would be stuck as UTF-8.
+        _encodingKnown = sample.ContainsAnyExcept((byte)0);
+        if (!_encodingKnown) return;
+
+        if (sample.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]))
+        {
+            Encoding = TextEncoding.Utf16LittleEndian;
+            return;
+        }
+
+        if (sample.StartsWith((ReadOnlySpan<byte>)[0xFE, 0xFF]))
+        {
+            Encoding = TextEncoding.Utf16BigEndian;
+            return;
+        }
+
+        int pairs = 0, evenZeros = 0, oddZeros = 0;
+        for (int i = 0; i + 1 < sample.Length; i += 2)
+        {
+            if (sample[i] == 0 && sample[i + 1] == 0) continue;
+            pairs++;
+            if (sample[i] == 0) evenZeros++;
+            if (sample[i + 1] == 0) oddZeros++;
+        }
+
+        if (pairs < 4) return;
+        if (oddZeros > pairs * 0.6 && evenZeros < pairs * 0.1) Encoding = TextEncoding.Utf16LittleEndian;
+        else if (evenZeros > pairs * 0.6 && oddZeros < pairs * 0.1) Encoding = TextEncoding.Utf16BigEndian;
     }
 
     private static SafeFileHandle Open(string path) =>
@@ -202,6 +376,4 @@ internal sealed unsafe class LogFile : IDisposable
             && x.nFileIndexHigh == y.nFileIndexHigh
             && x.nFileIndexLow == y.nFileIndexLow;
     }
-
-    public void Dispose() => _handle.Dispose();
 }

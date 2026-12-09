@@ -13,6 +13,9 @@ It never loads the file. The view's position is a byte offset and the scroll bar
 - Up/Down, PgUp/PgDn, mouse wheel, Home/End
 - End (or scrolling to the bottom) follows the tail; scrolling up stops following
 - Ctrl+H opens the highlight rules, `%APPDATA%\Lostek\highlight.txt`, in your .txt editor; saving it applies the change straight away
+- Copes with the file being truncated, or renamed and recreated (log rotation), and never locks it
+- Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16
+- Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
 ## Highlight rules
 
@@ -25,12 +28,12 @@ FFF0AA  -       warn
 ```
 
 If a line can't be read as a rule, the title bar says so.
-- Copes with the file being truncated, or renamed and recreated (log rotation), and never locks it
 
 ## Build
 
 ```
-dotnet publish -c Release -r win-x64 -o publish
+dotnet publish Lostek.csproj -c Release -r win-x64 -o publish
+dotnet test Lostek.slnx
 ```
 
 Needs the .NET 10 SDK and the Visual Studio C++ build tools. If the link step says `'vswhere.exe' is not recognized`, put `C:\Program Files (x86)\Microsoft Visual Studio\Installer` on PATH.

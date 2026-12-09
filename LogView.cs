@@ -22,6 +22,7 @@ internal sealed unsafe class LogView
     private const uint DefaultFore = 0x000000;
     private const uint DefaultBack = 0xFFFFFF;
     private const uint HintFore = 0x808080;
+    private const char ByteOrderMark = (char)0xFEFF;
 
     private readonly byte[] _view = new byte[ViewBytes];
     private readonly char[] _decoded = new char[MaxLineBytes];
@@ -213,10 +214,11 @@ internal sealed unsafe class LogView
 
     private int DrawLines(nint dc)
     {
+        var file = _file!;
         int read;
         try
         {
-            read = _file!.Read(_top, _view);
+            read = file.Read(_top, _view);
         }
         catch (IOException)
         {
@@ -224,26 +226,27 @@ internal sealed unsafe class LogView
         }
 
         var data = _view.AsSpan(0, read);
+        int unit = file.UnitSize;
         int y = 0;
         int position = 0;
         while (y < _height && position < read)
         {
-            int newline = data[position..].IndexOf((byte)'\n');
+            int newline = file.IndexOfNewline(data[position..]);
             int end = newline < 0 ? read : position + newline;
-            var line = data[position..end];
-            if (line.Length > 0 && line[^1] == (byte)'\r') line = line[..^1];
 
-            DrawLine(dc, y, line);
+            DrawLine(dc, y, data[position..end]);
             y += _lineHeight;
-            position = newline < 0 ? read : end + 1;
+            position = newline < 0 ? read : end + unit;
         }
 
         _visibleBytes = position;
         return y;
     }
 
-    private void DrawLine(nint dc, int y, ReadOnlySpan<byte> line)
+    private void DrawLine(nint dc, int y, ReadOnlySpan<byte> bytes)
     {
+        var line = Decode(bytes);
+
         uint fore = DefaultFore, back = DefaultBack;
         foreach (var rule in _rules.Rules)
         {
@@ -255,7 +258,7 @@ internal sealed unsafe class LogView
             }
         }
 
-        int count = Decode(line);
+        int count = ExpandTabs(line);
         SetTextColor(dc, fore);
         SetBkColor(dc, back);
         var rect = new RECT { left = 0, top = y, right = _width, bottom = y + _lineHeight };
@@ -287,33 +290,56 @@ internal sealed unsafe class LogView
     }
 
     /// <summary>
-    /// Turns one line's bytes into display characters in <see cref="_expanded"/>. Lines that
-    /// aren't valid UTF-8 are taken as Latin-1, which suits old ANSI logs better than a row of
-    /// replacement characters.
+    /// Turns one line's bytes into text in <see cref="_decoded"/>, in the file's encoding.
+    /// UTF-8 lines that aren't valid UTF-8 are taken as Latin-1, which suits old ANSI logs better
+    /// than a row of replacement characters.
     /// </summary>
-    /// <param name="line">The line's bytes, without its line ending</param>
-    /// <returns>The number of characters to draw</returns>
-    private int Decode(ReadOnlySpan<byte> line)
+    /// <param name="bytes">The line's bytes, without its newline</param>
+    /// <returns>The line's text, without a byte-order mark or carriage return</returns>
+    private ReadOnlySpan<char> Decode(ReadOnlySpan<byte> bytes)
     {
-        if (line.Length > MaxLineBytes)
+        var encoding = _file!.Encoding;
+        if (bytes.Length > MaxLineBytes)
         {
             // Cut on a character boundary so a long UTF-8 line doesn't stop being valid UTF-8.
             int cut = MaxLineBytes;
-            while (cut > 0 && (line[cut] & 0xC0) == 0x80) cut--;
-            line = line[..cut];
+            if (encoding == TextEncoding.Utf8)
+            {
+                while (cut > 0 && (bytes[cut] & 0xC0) == 0x80) cut--;
+            }
+
+            bytes = bytes[..cut];
         }
 
-        int decoded = Utf8.IsValid(line)
-            ? Encoding.UTF8.GetChars(line, _decoded)
-            : Encoding.Latin1.GetChars(line, _decoded);
-
-        int column = 0;
-        for (int i = 0; i < decoded && column < MaxLineChars; i++)
+        int count = encoding switch
         {
-            char c = _decoded[i];
+            TextEncoding.Utf16LittleEndian => Encoding.Unicode.GetChars(bytes, _decoded),
+            TextEncoding.Utf16BigEndian => Encoding.BigEndianUnicode.GetChars(bytes, _decoded),
+            _ when Utf8.IsValid(bytes) => Encoding.UTF8.GetChars(bytes, _decoded),
+            _ => Encoding.Latin1.GetChars(bytes, _decoded),
+        };
+
+        var line = _decoded.AsSpan(0, count);
+        if (line.Length > 0 && line[0] == ByteOrderMark) line = line[1..];
+        if (line.Length > 0 && line[^1] == '\r') line = line[..^1];
+        return line;
+    }
+
+    /// <summary>
+    /// Copies a line into <see cref="_expanded"/> ready to draw, with tabs turned into spaces and
+    /// nulls into spaces (GDI would draw them as boxes).
+    /// </summary>
+    /// <param name="line">The decoded line</param>
+    /// <returns>The number of characters to draw</returns>
+    private int ExpandTabs(ReadOnlySpan<char> line)
+    {
+        int column = 0;
+        for (int i = 0; i < line.Length && column < MaxLineChars; i++)
+        {
+            char c = line[i];
             if (c != '\t')
             {
-                _expanded[column++] = c;
+                _expanded[column++] = c == '\0' ? ' ' : c;
                 continue;
             }
 
@@ -415,7 +441,7 @@ internal sealed unsafe class LogView
     {
         string title = _file is null
             ? "Lostek"
-            : $"{Path.GetFileName(_file.Path)} ({FormatSize(_file.Length)}){(_follow ? " - following" : "")} - {Path.GetDirectoryName(_file.Path)} - Lostek";
+            : $"{Path.GetFileName(_file.Path)} ({FormatSize(_file.Length)}{EncodingLabel(_file.Encoding)}){(_follow ? " - following" : "")} - {Path.GetDirectoryName(_file.Path)} - Lostek";
         if (_rules.BadLines > 0) title = $"[{_rules.BadLines} unreadable highlight rule(s), Ctrl+H to fix] {title}";
         if (title == _title) return;
 
@@ -478,6 +504,13 @@ internal sealed unsafe class LogView
         DeleteDC(dc);
         _lineHeight = Math.Max(1, tm.tmHeight);
     }
+
+    private static string EncodingLabel(TextEncoding encoding) => encoding switch
+    {
+        TextEncoding.Utf16LittleEndian => ", UTF-16 LE",
+        TextEncoding.Utf16BigEndian => ", UTF-16 BE",
+        _ => "",
+    };
 
     private static string FormatSize(long bytes) => bytes switch
     {
