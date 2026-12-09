@@ -41,7 +41,7 @@ public class HighlightTests
     {
         // The portable zip ships packaging/highlight.txt beside the exe; it should say exactly what
         // a fresh install would write.
-        string shipped = File.ReadAllText(Path.Combine(RepoRoot(), "packaging", "highlight.txt"));
+        string shipped = File.ReadAllText(Path.Combine(TestPaths.RepoRoot(), "packaging", "highlight.txt"));
 
         Assert.Equal(HighlightRules.DefaultText.ReplaceLineEndings(), shipped.ReplaceLineEndings());
     }
@@ -52,12 +52,5 @@ public class HighlightTests
         var rule = new HighlightRule("café", null, null);
 
         Assert.True(rule.Matches("CAFÉ opened"));
-    }
-
-    private static string RepoRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Lostek.slnx"))) directory = directory.Parent;
-        return directory?.FullName ?? throw new InvalidOperationException("Couldn't find the repository root above the test output.");
     }
 }

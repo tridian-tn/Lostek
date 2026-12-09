@@ -15,10 +15,9 @@ internal sealed unsafe class LogView
     private const int ViewBytes = 256 * 1024;
     private const int MaxLineBytes = 16 * 1024;
     private const int MaxLineChars = 4096;
-    private const int TabWidth = 4;
     private const int Margin = 4;
     private const int WheelDeltaPerLine = 40;
-    private const int FontPoints = 10;
+    private const int VK_OEM_COMMA = 0xBC;
     private const uint DefaultFore = 0x000000;
     private const uint DefaultBack = 0xFFFFFF;
     private const uint HintFore = 0x808080;
@@ -27,9 +26,11 @@ internal sealed unsafe class LogView
     private readonly byte[] _view = new byte[ViewBytes];
     private readonly char[] _decoded = new char[MaxLineBytes];
     private readonly char[] _expanded = new char[MaxLineChars];
-    private readonly HighlightRules _rules = new(HighlightRules.DefaultPath);
+    private readonly HighlightRules _rules = new();
+    private readonly Settings _settings = new();
 
     private nint _hwnd;
+    private uint _dpi = 96;
     private nint _font;
     private int _lineHeight = 16;
     private int _width;
@@ -49,7 +50,8 @@ internal sealed unsafe class LogView
     public void Attach(nint hwnd)
     {
         _hwnd = hwnd;
-        CreateFont(GetDpiForWindow(hwnd));
+        _dpi = GetDpiForWindow(hwnd);
+        CreateFont();
     }
 
     /// <summary>
@@ -82,11 +84,13 @@ internal sealed unsafe class LogView
     }
 
     /// <summary>
-    /// Called on the poll timer: picks up growth, truncation and rotation, and edits to the highlight rules.
+    /// Called on the poll timer: picks up growth, truncation and rotation, and edits to the
+    /// highlight rules and settings.
     /// </summary>
     public void Poll()
     {
         if (_rules.ReloadIfChanged()) Changed();
+        if (_settings.ReloadIfChanged()) Relayout();
         if (_file is null) return;
 
         try
@@ -117,7 +121,16 @@ internal sealed unsafe class LogView
 
     public void OnDpiChanged(uint dpi)
     {
-        CreateFont(dpi);
+        _dpi = dpi;
+        Relayout();
+    }
+
+    /// <summary>
+    /// Remakes the font and works out the line height again, after the settings or the DPI change.
+    /// </summary>
+    private void Relayout()
+    {
+        CreateFont();
         if (_follow) _top = TailTop();
         Changed();
     }
@@ -140,6 +153,7 @@ internal sealed unsafe class LogView
             case VK_END: GoTail(); return true;
             case 'O' when control: ShowOpenDialog(); return true;
             case 'H' when control: EditRules(); return true;
+            case VK_OEM_COMMA when control: EditSettings(); return true;
             default: return false;
         }
     }
@@ -264,7 +278,7 @@ internal sealed unsafe class LogView
         var rect = new RECT { left = 0, top = y, right = _width, bottom = y + _lineHeight };
         fixed (char* text = _expanded)
         {
-            ExtTextOutW(dc, Margin, y, ETO_OPAQUE | ETO_CLIPPED, &rect, text, (uint)count, null);
+            ExtTextOutW(dc, Margin, y + _settings.Values.TextOffset, ETO_OPAQUE | ETO_CLIPPED, &rect, text, (uint)count, null);
         }
     }
 
@@ -275,7 +289,7 @@ internal sealed unsafe class LogView
         var rect = new RECT { left = 0, top = 0, right = _width, bottom = _lineHeight };
         fixed (char* text = "Drop a log file here, or press Ctrl+O to open one.")
         {
-            ExtTextOutW(dc, Margin, 0, ETO_OPAQUE | ETO_CLIPPED, &rect, text, 50, null);
+            ExtTextOutW(dc, Margin, _settings.Values.TextOffset, ETO_OPAQUE | ETO_CLIPPED, &rect, text, 50, null);
         }
 
         return _lineHeight;
@@ -333,6 +347,7 @@ internal sealed unsafe class LogView
     /// <returns>The number of characters to draw</returns>
     private int ExpandTabs(ReadOnlySpan<char> line)
     {
+        int tabWidth = _settings.Values.TabWidth;
         int column = 0;
         for (int i = 0; i < line.Length && column < MaxLineChars; i++)
         {
@@ -343,7 +358,7 @@ internal sealed unsafe class LogView
                 continue;
             }
 
-            int spaces = TabWidth - column % TabWidth;
+            int spaces = tabWidth - column % tabWidth;
             while (spaces-- > 0 && column < MaxLineChars) _expanded[column++] = ' ';
         }
 
@@ -462,7 +477,14 @@ internal sealed unsafe class LogView
         string title = _file is null
             ? "Lostek"
             : $"{Path.GetFileName(_file.Path)} ({FormatSize(_file.Length)}{EncodingLabel(_file.Encoding)}){(_follow ? " - following" : "")} - {Path.GetDirectoryName(_file.Path)} - Lostek";
-        if (_rules.BadLines > 0) title = $"[{_rules.BadLines} unreadable highlight rule(s), Ctrl+H to fix] {title}";
+        string? problems = (_rules.BadLines, _settings.BadLines) switch
+        {
+            (0, 0) => null,
+            (int rules, 0) => $"{rules} unreadable line(s) in highlight.txt",
+            (0, int settings) => $"{settings} unreadable line(s) in settings.txt",
+            (int rules, int settings) => $"unreadable lines: {rules} in highlight.txt, {settings} in settings.txt",
+        };
+        if (problems is not null) title = $"[{problems}] {title}";
         if (title == _title) return;
 
         _title = title;
@@ -493,25 +515,30 @@ internal sealed unsafe class LogView
         }
     }
 
+    public void EditRules() => Edit(_rules);
+
+    public void EditSettings() => Edit(_settings);
+
     /// <summary>
-    /// Opens the highlight rules in whatever edits .txt files. There's no settings screen:
-    /// saving the file is enough, because <see cref="Poll"/> notices and reloads it.
+    /// Opens a config file in whatever edits .txt files. There's no settings screen: saving the
+    /// file is enough, because <see cref="Poll"/> notices and reloads it.
     /// </summary>
-    public void EditRules()
+    private void Edit(ConfigFile config)
     {
         fixed (char* verb = "open")
-        fixed (char* file = _rules.Path)
+        fixed (char* file = config.Path)
         {
             ShellExecuteW(_hwnd, verb, file, null, null, SW_SHOWNORMAL);
         }
     }
 
-    private void CreateFont(uint dpi)
+    private void CreateFont()
     {
         if (_font != 0) DeleteObject(_font);
 
-        int height = -(int)(FontPoints * dpi / 72);
-        fixed (char* face = "Consolas")
+        var settings = _settings.Values;
+        int height = -(int)Math.Round(settings.FontSize * _dpi / 72);
+        fixed (char* face = settings.Font)
         {
             _font = CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, face);
         }
@@ -522,7 +549,7 @@ internal sealed unsafe class LogView
         GetTextMetricsW(dc, &tm);
         SelectObject(dc, old);
         DeleteDC(dc);
-        _lineHeight = Math.Max(1, tm.tmHeight);
+        _lineHeight = Math.Max(1, tm.tmHeight + settings.LineSpacing);
     }
 
     private static string EncodingLabel(TextEncoding encoding) => encoding switch

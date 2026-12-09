@@ -21,9 +21,9 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
 }
 
 /// <summary>
-/// The highlight rules file: a plain text file the user edits, read again whenever it's saved.
+/// The highlight rules file.
 /// </summary>
-internal sealed class HighlightRules
+internal sealed class HighlightRules : ConfigFile
 {
     /// <summary>
     /// What a new rules file starts with. It's also used as-is when the file can't be read or written.
@@ -46,60 +46,13 @@ internal sealed class HighlightRules
 
         """;
 
-    private DateTime _lastWrite;
-
-    public HighlightRules(string path)
+    public HighlightRules()
+        : base("highlight.txt", DefaultText)
     {
-        Path = path;
-        Rules = Parse(DefaultText, out _);
-        EnsureExists();
-        Reload();
+        Load();
     }
 
-    public string Path { get; }
-
-    public HighlightRule[] Rules { get; private set; }
-
-    /// <summary>
-    /// Gets the number of lines in the file that couldn't be read as rules, so the window can say so.
-    /// </summary>
-    public int BadLines { get; private set; }
-
-    /// <summary>
-    /// Gets the rules file to use: one beside the exe if it's there, so a portable copy carries its
-    /// rules with it, and otherwise the one in the user's roaming profile.
-    /// </summary>
-    public static string DefaultPath
-    {
-        get
-        {
-            string portable = System.IO.Path.Combine(AppContext.BaseDirectory, FileName);
-            return File.Exists(portable)
-                ? portable
-                : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lostek", FileName);
-        }
-    }
-
-    private const string FileName = "highlight.txt";
-
-    /// <summary>
-    /// Reads the file again if it's been saved since it was last read.
-    /// </summary>
-    /// <returns>True if the rules changed</returns>
-    public bool ReloadIfChanged()
-    {
-        DateTime lastWrite;
-        try
-        {
-            lastWrite = File.GetLastWriteTimeUtc(Path);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-
-        return lastWrite != _lastWrite && Reload();
-    }
+    public HighlightRule[] Rules { get; private set; } = [];
 
     /// <summary>
     /// Turns rules text into rules, skipping blank lines and comments.
@@ -130,35 +83,10 @@ internal sealed class HighlightRules
         return [.. rules];
     }
 
-    private bool Reload()
+    protected override void Apply(string text)
     {
-        try
-        {
-            _lastWrite = File.GetLastWriteTimeUtc(Path);
-            Rules = Parse(File.ReadAllText(Path), out int badLines);
-            BadLines = badLines;
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // The editor may still have the file open mid-save; the next poll tries again.
-            _lastWrite = default;
-            return false;
-        }
-    }
-
-    private void EnsureExists()
-    {
-        try
-        {
-            if (File.Exists(Path)) return;
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-            File.WriteAllText(Path, DefaultText.ReplaceLineEndings("\r\n"));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // Keep the built-in defaults.
-        }
+        Rules = Parse(text, out int badLines);
+        BadLines = badLines;
     }
 
     /// <summary>

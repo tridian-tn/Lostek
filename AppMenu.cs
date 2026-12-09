@@ -18,6 +18,7 @@ internal static unsafe class AppMenu
     private const uint FollowId = 200;
     private const uint GoTopId = 201;
     private const uint EditRulesId = 202;
+    private const uint EditSettingsId = 203;
     private const uint CheckUpdatesId = 300;
     private const uint AboutId = 301;
 
@@ -37,6 +38,7 @@ internal static unsafe class AppMenu
         Append(_viewMenu, GoTopId, "Go to &top\tHome");
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, EditRulesId, "Edit &highlight rules...\tCtrl+H");
+        Append(_viewMenu, EditSettingsId, "Edit &settings...\tCtrl+,");
 
         nint help = CreatePopupMenu();
         Append(help, CheckUpdatesId, "&Check for updates...");
@@ -76,6 +78,7 @@ internal static unsafe class AppMenu
             case FollowId: view.ToggleFollow(); return true;
             case GoTopId: view.GoTop(); return true;
             case EditRulesId: view.EditRules(); return true;
+            case EditSettingsId: view.EditSettings(); return true;
             case CheckUpdatesId: StartUpdateCheck(hwnd); return true;
             case AboutId:
                 Show(hwnd, $"Lostek {UpdateResult.Tag(UpdateCheck.Running)}\n\nA small, fast log tailer for Windows.\n\nhttps://github.com/{UpdateCheck.Repository}", MB_ICONINFORMATION);

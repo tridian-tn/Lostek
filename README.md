@@ -11,7 +11,7 @@ It never loads the file. The view's position is a byte offset and the scroll bar
 From the [releases page](https://github.com/tridian-tn/Lostek/releases), either:
 
 - `Lostek-<version>-setup.exe`: installs for you alone, under `%LOCALAPPDATA%\Programs\Lostek`, with no admin prompt
-- `Lostek-<version>-portable.zip`: unzip anywhere and run `Lostek.exe`. Its highlight rules live in the `highlight.txt` beside it, so it leaves nothing behind on the machine.
+- `Lostek-<version>-portable.zip`: unzip anywhere and run `Lostek.exe`. Its settings and highlight rules live in the files beside it, so it leaves nothing behind on the machine.
 
 Neither needs .NET installed.
 
@@ -21,16 +21,32 @@ Neither needs .NET installed.
 
 - Up/Down, PgUp/PgDn, mouse wheel, Home/End
 - End (or scrolling to the bottom) follows the tail; scrolling up stops following
-- Ctrl+H opens the highlight rules in your .txt editor; saving the file applies the change straight away
+- Ctrl+H opens the highlight rules, and Ctrl+, the settings, in your .txt editor; saving either applies the change straight away
 - Copes with the file being truncated, or renamed and recreated (log rotation), and never locks it
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-The menu bar has **File** (Open, Exit), **View** (Follow tail, Go to top, Edit highlight rules) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The menu bar has **File** (Open, Exit), **View** (Follow tail, Go to top, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
-## Highlight rules
+## Settings and highlight rules
 
-They're in `highlight.txt`: beside `Lostek.exe` if there's one there, otherwise `%APPDATA%\Lostek\highlight.txt`, which is created with the defaults on first run.
+Both are plain text files, `settings.txt` and `highlight.txt`. They live beside `Lostek.exe` if either file is there (a portable copy), and otherwise in `%APPDATA%\Lostek`, where they're created with the defaults on first run. A line that can't be read keeps its default, and the title bar says how many there are.
+
+### Settings
+
+One setting per line, as `name = value`:
+
+```
+font = Consolas
+font-size = 10
+line-spacing = 0
+text-offset = 0
+tab-width = 4
+```
+
+`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns.
+
+### Highlight rules
 
 One rule per line: background, foreground, then the text to look for. Colours are `RRGGBB` hex, or `-` for the normal colour. The text matches anywhere in the line, ignoring case, and can contain spaces. The first matching rule wins, and `#` starts a comment.
 
@@ -39,8 +55,6 @@ FFC8C8  -       error
 C02020  FFFFFF  fatal
 FFF0AA  -       warn
 ```
-
-If a line can't be read as a rule, the title bar says so.
 
 ## Build
 

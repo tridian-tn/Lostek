@@ -77,7 +77,7 @@ Filename: "{app}\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait post
 
 [Code]
 
-{ Whether to delete the user's highlight rules.
+{ Whether to delete the user's settings and highlight rules.
 
   Asked when there's someone to ask. Running unattended it keeps them unless told otherwise with
   /REMOVEDATA=yes: keeping them is the recoverable half of the choice. }
@@ -109,7 +109,7 @@ begin
   end;
 
   Result := MsgBox(
-    'Remove your Lostek highlight rules?' + #13#10#13#10 +
+    'Remove your Lostek settings and highlight rules?' + #13#10#13#10 +
     ExpandConstant('{userappdata}\Lostek') + #13#10#13#10 +
     'Choose No to keep them, so reinstalling picks up where you left off.',
     mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
@@ -125,7 +125,7 @@ begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
 
-  { Only if there's something there, so nobody's asked about rules they never had. }
+  { Only if there's something there, so nobody's asked about files they never had. }
   if not DirExists(ExpandConstant('{userappdata}\Lostek')) then
     Exit;
 

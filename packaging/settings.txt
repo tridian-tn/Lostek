@@ -1,0 +1,20 @@
+# Lostek settings
+#
+# One setting per line, as name = value. A setting that's missing or can't be
+# read keeps its default, and the title bar says how many lines couldn't be read.
+#
+# Save this file and Lostek picks the change up straight away.
+
+# The font, by name, and its size in points (6 to 72; 10.5 is fine).
+font = Consolas
+font-size = 10
+
+# Pixels added between lines (-10 to 40). Negative fits more lines on screen.
+line-spacing = 0
+
+# Pixels to move the text down within its line (-10 to 40), to centre it again
+# after changing the spacing.
+text-offset = 0
+
+# Tab stops every this many columns (1 to 16).
+tab-width = 4
