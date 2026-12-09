@@ -477,7 +477,7 @@ internal sealed unsafe class LogView
     /// Opens the highlight rules in whatever edits .txt files. There's no settings screen:
     /// saving the file is enough, because <see cref="Poll"/> notices and reloads it.
     /// </summary>
-    private void EditRules()
+    public void EditRules()
     {
         fixed (char* verb = "open")
         fixed (char* file = _rules.Path)

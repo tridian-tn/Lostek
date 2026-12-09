@@ -23,11 +23,16 @@ internal static unsafe class Program
         fixed (char* className = "Lostek.Main")
         fixed (char* title = "Lostek")
         {
+            // The SDK embeds the ApplicationIcon under the same id Windows uses for its default
+            // application icon, so this finds ours.
+            nint icon = LoadIconW(instance, (char*)IDI_APPLICATION);
             var wc = new WNDCLASSEXW
             {
                 cbSize = (uint)sizeof(WNDCLASSEXW),
                 lpfnWndProc = &WndProc,
                 hInstance = instance,
+                hIcon = icon,
+                hIconSm = icon,
                 hCursor = LoadCursorW(0, IDC_ARROW),
                 lpszClassName = className,
             };
@@ -39,6 +44,7 @@ internal static unsafe class Program
 
         if (hwnd == 0) return 1;
 
+        AppMenu.Add(hwnd);
         if (args.Length > 0) View.Open(args[0]);
         ShowWindow(hwnd, SW_SHOWDEFAULT);
         SetTimer(hwnd, PollTimerId, PollMilliseconds, 0);
@@ -90,6 +96,12 @@ internal static unsafe class Program
                 SetWindowPos(hwnd, 0, suggested->left, suggested->top, suggested->right - suggested->left,
                     suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
                 View.OnDpiChanged((uint)HiWord(wParam));
+                return 0;
+            case WM_SYSCOMMAND:
+                if (AppMenu.OnSysCommand(hwnd, wParam, View)) return 0;
+                break;
+            case AppMenu.WM_UPDATE_CHECKED:
+                AppMenu.OnUpdateChecked(hwnd);
                 return 0;
             case WM_DESTROY:
                 PostQuitMessage(0);

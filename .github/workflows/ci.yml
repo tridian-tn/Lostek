@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: build & test
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore Lostek.slnx
+
+      - name: Build
+        run: dotnet build Lostek.slnx -c Release --no-restore
+
+      - name: Test
+        run: dotnet test Lostek.slnx -c Release --no-build
+
+  # Alongside the tests rather than after them: it builds with -SkipTests, so waiting for the suite
+  # would only make every run longer. The release job waits on both, so nothing is attached to a
+  # release unless the suite passed too.
+  package:
+    name: package
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      # -RequireInstaller because the script falls back to the zip alone when Inno Setup is missing,
+      # which is right on a laptop and wrong here. The runner image ships Inno Setup 6 under Program
+      # Files (x86), and the C++ build tools the AOT linker needs.
+      #
+      # -Version comes from the tag when there is one. On a branch or a PR the artefacts come out as
+      # 0.0.0, which is all a packaging check needs.
+      - name: Build the artefacts
+        shell: pwsh
+        run: |
+          # Read from the environment rather than templated into the script: a tag name git accepts
+          # can contain a quote, which would break the script if it were pasted in.
+          $buildArgs = @('-SkipTests', '-RequireInstaller')
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME.StartsWith('v')) {
+            $buildArgs += @('-Version', $env:GITHUB_REF_NAME.TrimStart('v'))
+          }
+          pwsh -File ./packaging/build.ps1 @buildArgs
+
+      # Named rather than globbed at the directory, so the publish folder underneath doesn't come too.
+      - name: Keep them
+        uses: actions/upload-artifact@v7
+        with:
+          name: lostek-artefacts
+          if-no-files-found: error
+          path: |
+            artifacts/*-setup.exe
+            artifacts/*-portable.zip
+
+  release:
+    name: release
+    runs-on: windows-latest
+    needs: [ build-test, package ]
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    # Only this job, and only on a tag. The packaging above runs on every pull request and has no
+    # business being able to write to the repository.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Take the artefacts the packaging job built
+        uses: actions/download-artifact@v8
+        with:
+          name: lostek-artefacts
+          path: artifacts
+
+      # The packaging job stamps both filenames with the tag, so this is here to catch it having
+      # dropped one: half a release is worse than one that stops here.
+      - name: Check both artefacts are here
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $missing = @('setup.exe', 'portable.zip') |
+            ForEach-Object { Join-Path 'artifacts' "Lostek-$version-$_" } |
+            Where-Object { -not (Test-Path $_) }
+
+          if ($missing) {
+            $built = (Get-ChildItem artifacts | ForEach-Object Name) -join ', '
+            throw "Expected $($missing -join ', '), got: $built"
+          }
+
+      # Drafted rather than published: these are unsigned, so somebody should look before they're
+      # downloadable. Delete the draft to abandon a release, or publish it to make it real. A release
+      # that already exists for this tag is attached to as it stands.
+      - name: Attach them to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # There's no checkout in this job for gh to ask which repository it's in.
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+
+          # gh exits non-zero when there's no release yet, which is the ordinary case here, so the
+          # answer is taken from what it printed rather than how it exited.
+          $existing = $null
+          try { $existing = gh release view $tag --json tagName 2>$null } catch { }
+
+          if (-not $existing) {
+            gh release create $tag --draft --title "Lostek $tag" --generate-notes
+          }
+
+          gh release upload $tag (Get-ChildItem artifacts/*-setup.exe, artifacts/*-portable.zip) --clobber

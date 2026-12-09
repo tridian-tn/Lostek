@@ -32,6 +32,12 @@ internal static unsafe class Native
     public const uint WM_MOUSEWHEEL = 0x020A;
     public const uint WM_DROPFILES = 0x0233;
     public const uint WM_DPICHANGED = 0x02E0;
+    public const uint WM_SYSCOMMAND = 0x0112;
+    public const uint WM_APP = 0x8000;
+
+    // System menu
+    public const uint MF_STRING = 0x0, MF_SEPARATOR = 0x800;
+    public const int IDI_APPLICATION = 32512;
 
     // Scroll bar
     public const int SB_VERT = 1;
@@ -50,7 +56,8 @@ internal static unsafe class Native
     public const uint DEFAULT_CHARSET = 1, CLEARTYPE_QUALITY = 5, FIXED_PITCH = 1, FF_MODERN = 0x30;
 
     // Dialogs
-    public const uint MB_ICONERROR = 0x10;
+    public const uint MB_ICONERROR = 0x10, MB_ICONINFORMATION = 0x40, MB_YESNO = 0x4;
+    public const int IDYES = 6;
     public const uint OFN_NOCHANGEDIR = 0x8, OFN_PATHMUSTEXIST = 0x800, OFN_FILEMUSTEXIST = 0x1000, OFN_EXPLORER = 0x80000;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -185,6 +192,10 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern short GetKeyState(int key);
     [DllImport("user32", ExactSpelling = true)] public static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] public static extern int SetProcessDpiAwarenessContext(nint context);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint LoadIconW(nint instance, char* name);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint GetSystemMenu(nint hwnd, int revert);
+    [DllImport("user32", ExactSpelling = true)] public static extern int AppendMenuW(nint menu, uint flags, nuint id, char* text);
+    [DllImport("user32", ExactSpelling = true)] public static extern int PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
 
     // gdi32
     [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreateFontW(int height, int width, int escapement, int orientation, int weight, uint italic, uint underline, uint strikeOut, uint charSet, uint outPrecision, uint clipPrecision, uint quality, uint pitchAndFamily, char* face);
@@ -206,6 +217,23 @@ internal static unsafe class Native
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetOpenFileNameW(OPENFILENAMEW* ofn);
     [DllImport("kernel32", ExactSpelling = true)] public static extern nint GetModuleHandleW(char* name);
     [DllImport("kernel32", ExactSpelling = true)] public static extern int GetFileInformationByHandle(nint file, BY_HANDLE_FILE_INFORMATION* info);
+
+    // winhttp
+    public const uint WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY = 4;
+    public const uint WINHTTP_FLAG_SECURE = 0x00800000;
+    public const uint WINHTTP_OPTION_DISABLE_FEATURE = 63;
+    public const uint WINHTTP_DISABLE_REDIRECTS = 0x2;
+    public const uint WINHTTP_QUERY_STATUS_CODE = 19, WINHTTP_QUERY_LOCATION = 33, WINHTTP_QUERY_FLAG_NUMBER = 0x20000000;
+
+    [DllImport("winhttp", ExactSpelling = true)] public static extern nint WinHttpOpen(char* agent, uint accessType, char* proxy, char* bypass, uint flags);
+    [DllImport("winhttp", ExactSpelling = true)] public static extern int WinHttpSetTimeouts(nint handle, int resolve, int connect, int send, int receive);
+    [DllImport("winhttp", ExactSpelling = true)] public static extern nint WinHttpConnect(nint session, char* server, ushort port, uint reserved);
+    [DllImport("winhttp", ExactSpelling = true)] public static extern nint WinHttpOpenRequest(nint connect, char* verb, char* path, char* version, char* referrer, char** acceptTypes, uint flags);
+    [DllImport("winhttp", ExactSpelling = true)] public static extern int WinHttpSetOption(nint handle, uint option, void* buffer, uint length);
+    [DllImport("winhttp", ExactSpelling = true)] public static extern int WinHttpSendRequest(nint request, char* headers, uint headersLength, void* optional, uint optionalLength, uint totalLength, nuint context);
+    [DllImport("winhttp", ExactSpelling = true)] public static extern int WinHttpReceiveResponse(nint request, void* reserved);
+    [DllImport("winhttp", ExactSpelling = true)] public static extern int WinHttpQueryHeaders(nint request, uint infoLevel, char* name, void* buffer, uint* length, uint* index);
+    [DllImport("winhttp", ExactSpelling = true)] public static extern int WinHttpCloseHandle(nint handle);
 
     public static int LoWord(nint value) => (int)(value & 0xFFFF);
 

@@ -1,0 +1,12 @@
+<Project>
+  <!-- A placeholder, not a release number: the release tag is the only real version. The packaging
+       job passes the tag to publish, so a release build is stamped with it. Anything else calls
+       itself v0.0.0, which is plainly not a release and makes the update check offer whatever the
+       latest one is. Left empty, the SDK would stamp 1.0.0, which reads as newer than early releases. -->
+  <PropertyGroup>
+    <Version>0.0.0</Version>
+    <Company>Tridian</Company>
+    <Product>Lostek</Product>
+    <Copyright>Copyright © Trystan Negus</Copyright>
+  </PropertyGroup>
+</Project>

@@ -66,10 +66,21 @@ internal sealed class HighlightRules
     public int BadLines { get; private set; }
 
     /// <summary>
-    /// The rules file in the user's roaming profile.
+    /// Gets the rules file to use: one beside the exe if it's there, so a portable copy carries its
+    /// rules with it, and otherwise the one in the user's roaming profile.
     /// </summary>
-    public static string DefaultPath =>
-        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lostek", "highlight.txt");
+    public static string DefaultPath
+    {
+        get
+        {
+            string portable = System.IO.Path.Combine(AppContext.BaseDirectory, FileName);
+            return File.Exists(portable)
+                ? portable
+                : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lostek", FileName);
+        }
+    }
+
+    private const string FileName = "highlight.txt";
 
     /// <summary>
     /// Reads the file again if it's been saved since it was last read.

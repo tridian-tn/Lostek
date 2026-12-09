@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>Lostek</RootNamespace>
+    <ApplicationIcon>assets\lostek.ico</ApplicationIcon>
 
     <!-- Single native exe, no runtime install, small working set -->
     <PublishAot>true</PublishAot>

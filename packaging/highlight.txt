@@ -1,0 +1,13 @@
+# Lostek highlight rules
+#
+# One rule per line: background, foreground, then the text to look for.
+# Colours are RRGGBB hex (a leading # is fine), or - for the normal colour.
+# The text is matched anywhere in the line, ignoring case, and can contain spaces.
+# The first rule that matches a line wins.
+#
+# Save this file and Lostek picks the change up straight away.
+
+FFC8C8  -       error
+FFC8C8  -       exception
+C02020  FFFFFF  fatal
+FFF0AA  -       warn
