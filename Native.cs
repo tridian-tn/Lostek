@@ -1,0 +1,213 @@
+using System.Runtime.InteropServices;
+
+namespace Lostek;
+
+/// <summary>
+/// Hand-written Win32 bindings. Every signature is blittable, so with runtime marshalling
+/// disabled these compile straight to native calls under NativeAOT.
+/// </summary>
+internal static unsafe class Native
+{
+    // Window styles and creation
+    public const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
+    public const uint WS_VSCROLL = 0x00200000;
+    public const uint WS_EX_ACCEPTFILES = 0x00000010;
+    public const int CW_USEDEFAULT = unchecked((int)0x80000000);
+    public const int SW_SHOWNORMAL = 1;
+    public const int SW_SHOWDEFAULT = 10;
+    public const uint SWP_NOZORDER = 0x0004;
+    public const uint SWP_NOACTIVATE = 0x0010;
+    public static readonly nint DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4;
+    public static readonly char* IDC_ARROW = (char*)32512;
+
+    // Messages
+    public const uint WM_CREATE = 0x0001;
+    public const uint WM_DESTROY = 0x0002;
+    public const uint WM_SIZE = 0x0005;
+    public const uint WM_PAINT = 0x000F;
+    public const uint WM_ERASEBKGND = 0x0014;
+    public const uint WM_KEYDOWN = 0x0100;
+    public const uint WM_TIMER = 0x0113;
+    public const uint WM_VSCROLL = 0x0115;
+    public const uint WM_MOUSEWHEEL = 0x020A;
+    public const uint WM_DROPFILES = 0x0233;
+    public const uint WM_DPICHANGED = 0x02E0;
+
+    // Scroll bar
+    public const int SB_VERT = 1;
+    public const int SB_LINEUP = 0, SB_LINEDOWN = 1, SB_PAGEUP = 2, SB_PAGEDOWN = 3;
+    public const int SB_THUMBPOSITION = 4, SB_THUMBTRACK = 5, SB_TOP = 6, SB_BOTTOM = 7, SB_ENDSCROLL = 8;
+    public const uint SIF_RANGE = 0x1, SIF_PAGE = 0x2, SIF_POS = 0x4, SIF_DISABLENOSCROLL = 0x8, SIF_TRACKPOS = 0x10;
+
+    // Keys
+    public const int VK_CONTROL = 0x11;
+    public const int VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_END = 0x23, VK_HOME = 0x24;
+    public const int VK_UP = 0x26, VK_DOWN = 0x28;
+
+    // GDI
+    public const uint ETO_OPAQUE = 0x2, ETO_CLIPPED = 0x4;
+    public const uint SRCCOPY = 0x00CC0020;
+    public const uint DEFAULT_CHARSET = 1, CLEARTYPE_QUALITY = 5, FIXED_PITCH = 1, FF_MODERN = 0x30;
+
+    // Dialogs
+    public const uint MB_ICONERROR = 0x10;
+    public const uint OFN_NOCHANGEDIR = 0x8, OFN_PATHMUSTEXIST = 0x800, OFN_FILEMUSTEXIST = 0x1000, OFN_EXPLORER = 0x80000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WNDCLASSEXW
+    {
+        public uint cbSize;
+        public uint style;
+        public delegate* unmanaged<nint, uint, nint, nint, nint> lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public nint hInstance;
+        public nint hIcon;
+        public nint hCursor;
+        public nint hbrBackground;
+        public char* lpszMenuName;
+        public char* lpszClassName;
+        public nint hIconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int x, y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int left, top, right, bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSG
+    {
+        public nint hwnd;
+        public uint message;
+        public nint wParam;
+        public nint lParam;
+        public uint time;
+        public POINT pt;
+        public uint lPrivate;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PAINTSTRUCT
+    {
+        public nint hdc;
+        public int fErase;
+        public RECT rcPaint;
+        public int fRestore;
+        public int fIncUpdate;
+        public fixed byte rgbReserved[32];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SCROLLINFO
+    {
+        public uint cbSize;
+        public uint fMask;
+        public int nMin;
+        public int nMax;
+        public uint nPage;
+        public int nPos;
+        public int nTrackPos;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TEXTMETRICW
+    {
+        public int tmHeight, tmAscent, tmDescent, tmInternalLeading, tmExternalLeading;
+        public int tmAveCharWidth, tmMaxCharWidth, tmWeight, tmOverhang;
+        public int tmDigitizedAspectX, tmDigitizedAspectY;
+        public char tmFirstChar, tmLastChar, tmDefaultChar, tmBreakChar;
+        public byte tmItalic, tmUnderlined, tmStruckOut, tmPitchAndFamily, tmCharSet;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct OPENFILENAMEW
+    {
+        public uint lStructSize;
+        public nint hwndOwner;
+        public nint hInstance;
+        public char* lpstrFilter;
+        public char* lpstrCustomFilter;
+        public uint nMaxCustFilter;
+        public uint nFilterIndex;
+        public char* lpstrFile;
+        public uint nMaxFile;
+        public char* lpstrFileTitle;
+        public uint nMaxFileTitle;
+        public char* lpstrInitialDir;
+        public char* lpstrTitle;
+        public uint Flags;
+        public ushort nFileOffset;
+        public ushort nFileExtension;
+        public char* lpstrDefExt;
+        public nint lCustData;
+        public nint lpfnHook;
+        public char* lpTemplateName;
+        public void* pvReserved;
+        public uint dwReserved;
+        public uint FlagsEx;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BY_HANDLE_FILE_INFORMATION
+    {
+        public uint dwFileAttributes;
+        public uint ftCreationLow, ftCreationHigh;
+        public uint ftLastAccessLow, ftLastAccessHigh;
+        public uint ftLastWriteLow, ftLastWriteHigh;
+        public uint dwVolumeSerialNumber;
+        public uint nFileSizeHigh, nFileSizeLow;
+        public uint nNumberOfLinks;
+        public uint nFileIndexHigh, nFileIndexLow;
+    }
+
+    // user32
+    [DllImport("user32", ExactSpelling = true)] public static extern ushort RegisterClassExW(WNDCLASSEXW* wc);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint CreateWindowExW(uint exStyle, char* className, char* windowName, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, void* param);
+    [DllImport("user32", ExactSpelling = true)] public static extern int ShowWindow(nint hwnd, int cmdShow);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetMessageW(MSG* msg, nint hwnd, uint min, uint max);
+    [DllImport("user32", ExactSpelling = true)] public static extern int TranslateMessage(MSG* msg);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint DispatchMessageW(MSG* msg);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint DefWindowProcW(nint hwnd, uint msg, nint wParam, nint lParam);
+    [DllImport("user32", ExactSpelling = true)] public static extern void PostQuitMessage(int exitCode);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint BeginPaint(nint hwnd, PAINTSTRUCT* ps);
+    [DllImport("user32", ExactSpelling = true)] public static extern int EndPaint(nint hwnd, PAINTSTRUCT* ps);
+    [DllImport("user32", ExactSpelling = true)] public static extern int InvalidateRect(nint hwnd, RECT* rect, int erase);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetClientRect(nint hwnd, RECT* rect);
+    [DllImport("user32", ExactSpelling = true)] public static extern int SetScrollInfo(nint hwnd, int bar, SCROLLINFO* si, int redraw);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetScrollInfo(nint hwnd, int bar, SCROLLINFO* si);
+    [DllImport("user32", ExactSpelling = true)] public static extern nuint SetTimer(nint hwnd, nuint id, uint elapse, nint timerFunc);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint LoadCursorW(nint instance, char* name);
+    [DllImport("user32", ExactSpelling = true)] public static extern int SetWindowTextW(nint hwnd, char* text);
+    [DllImport("user32", ExactSpelling = true)] public static extern int SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32", ExactSpelling = true)] public static extern int MessageBoxW(nint hwnd, char* text, char* caption, uint type);
+    [DllImport("user32", ExactSpelling = true)] public static extern short GetKeyState(int key);
+    [DllImport("user32", ExactSpelling = true)] public static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern int SetProcessDpiAwarenessContext(nint context);
+
+    // gdi32
+    [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreateFontW(int height, int width, int escapement, int orientation, int weight, uint italic, uint underline, uint strikeOut, uint charSet, uint outPrecision, uint clipPrecision, uint quality, uint pitchAndFamily, char* face);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern nint SelectObject(nint hdc, nint obj);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int DeleteObject(nint obj);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreateCompatibleDC(nint hdc);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreateCompatibleBitmap(nint hdc, int width, int height);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int DeleteDC(nint hdc);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int BitBlt(nint dest, int x, int y, int width, int height, nint src, int srcX, int srcY, uint rop);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern uint SetTextColor(nint hdc, uint color);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern uint SetBkColor(nint hdc, uint color);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int ExtTextOutW(nint hdc, int x, int y, uint options, RECT* rect, char* text, uint count, int* dx);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int GetTextMetricsW(nint hdc, TEXTMETRICW* tm);
+
+    // shell32 / comdlg32 / kernel32
+    [DllImport("shell32", ExactSpelling = true)] public static extern uint DragQueryFileW(nint drop, uint index, char* file, uint size);
+    [DllImport("shell32", ExactSpelling = true)] public static extern void DragFinish(nint drop);
+    [DllImport("shell32", ExactSpelling = true)] public static extern nint ShellExecuteW(nint hwnd, char* verb, char* file, char* parameters, char* directory, int showCommand);
+    [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetOpenFileNameW(OPENFILENAMEW* ofn);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern nint GetModuleHandleW(char* name);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern int GetFileInformationByHandle(nint file, BY_HANDLE_FILE_INFORMATION* info);
+
+    public static int LoWord(nint value) => (int)(value & 0xFFFF);
+
+    public static int HiWord(nint value) => (int)((value >> 16) & 0xFFFF);
+}
