@@ -39,10 +39,16 @@ internal abstract class ConfigFile
     /// Gets the folder config files live in: beside the exe for a portable copy, and otherwise the
     /// user's roaming profile.
     /// </summary>
-    public static string Folder =>
-        FileNames.Any(name => File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, name)))
+    public static string Folder => FolderOverride ??
+        (FileNames.Any(name => File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, name)))
             ? AppContext.BaseDirectory
-            : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lostek");
+            : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lostek"));
+
+    /// <summary>
+    /// Gets or sets a folder to use instead, so tests can make a workspace without touching the
+    /// real settings.
+    /// </summary>
+    internal static string? FolderOverride { get; set; }
 
     /// <summary>
     /// Reads the file again if it's been saved since it was last read.

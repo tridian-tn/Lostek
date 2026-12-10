@@ -25,6 +25,8 @@ internal sealed unsafe class LogView : IDisposable
     private const int WheelDeltaPerLine = 40;
     private const uint DefaultFore = 0x000000;
     private const uint DefaultBack = 0xFFFFFF;
+    private const uint SelectedFore = 0xFFFFFF;
+    private const uint SelectedBack = 0xD77800;
     private const char ByteOrderMark = (char)0xFEFF;
 
     private readonly Workspace _workspace;
@@ -39,6 +41,11 @@ internal sealed unsafe class LogView : IDisposable
     private bool _follow = true;
     private long _visibleBytes;
     private uint _scrollPage;
+
+    // The selection runs from the anchor, where it started, to the caret, where it's been dragged
+    // to. No anchor means nothing's selected.
+    private TextPos? _anchor;
+    private TextPos _caret;
 
     /// <summary>
     /// Opens a tab on a file, at its end and following it.
@@ -122,6 +129,9 @@ internal sealed unsafe class LogView : IDisposable
 
             if (_follow) Position = TailPosition();
             else if (rotated || after < before) Position = (0, 0);
+
+            // Byte offsets into a different file, or a shorter one, no longer mean the same text.
+            if (rotated || after < before) _anchor = null;
         }
         catch (IOException)
         {
@@ -245,7 +255,7 @@ internal sealed unsafe class LogView : IDisposable
             int newline = _file.IndexOfNewline(data[position..]);
             int end = newline < 0 ? read : position + newline;
 
-            y = DrawLine(dc, y, data[position..end], skipRows);
+            y = DrawLine(dc, y, data[position..end], skipRows, _top + position);
             skipRows = 0;
             position = newline < 0 ? read : end + unit;
         }
@@ -302,16 +312,284 @@ internal sealed unsafe class LogView : IDisposable
     public void Dispose() => _file.Dispose();
 
     /// <summary>
+    /// Gets whether any text is selected.
+    /// </summary>
+    public bool HasSelection => _anchor is { } anchor && anchor != _caret;
+
+    /// <summary>
+    /// Starts a selection at a point in the view, or with <paramref name="extend"/>, moves the end
+    /// of the current one there, as Shift+click does.
+    /// </summary>
+    /// <param name="x">The point's x, in the view</param>
+    /// <param name="y">The point's y, in the view</param>
+    /// <param name="extend">Keep the selection's start, and just move its end</param>
+    public void StartSelection(int x, int y, bool extend)
+    {
+        var position = PositionAt(x, y);
+        if (!extend || _anchor is null) _anchor = position;
+        _caret = position;
+        Redraw();
+    }
+
+    /// <summary>
+    /// Moves the end of the selection to a point in the view, as the mouse drags.
+    /// </summary>
+    /// <param name="x">The point's x, in the view</param>
+    /// <param name="y">The point's y, in the view, kept within the view</param>
+    public void ExtendSelection(int x, int y)
+    {
+        if (_anchor is null) return;
+
+        var position = PositionAt(x, y);
+        if (position == _caret) return;
+        _caret = position;
+        Redraw();
+    }
+
+    /// <summary>
+    /// Selects the word at a point in the view, as double-click does.
+    /// </summary>
+    /// <param name="x">The point's x, in the view</param>
+    /// <param name="y">The point's y, in the view</param>
+    public void SelectWordAt(int x, int y)
+    {
+        var position = PositionAt(x, y);
+        var line = LineText(position.Line);
+        var (start, end) = Selection.WordAround(line, position.Index);
+        Select(new TextPos(position.Line, start), new TextPos(position.Line, end));
+    }
+
+    /// <summary>
+    /// Selects from one position to another.
+    /// </summary>
+    /// <param name="anchor">Where the selection starts</param>
+    /// <param name="caret">Where it ends, which can be before its start</param>
+    public void Select(TextPos anchor, TextPos caret)
+    {
+        _anchor = anchor;
+        _caret = caret;
+        Redraw();
+    }
+
+    public void SelectAll()
+    {
+        _anchor = new TextPos(0, 0);
+        _caret = new TextPos(_file.TailStart(1), int.MaxValue);
+        Redraw();
+    }
+
+    public void ClearSelection()
+    {
+        if (_anchor is null) return;
+        _anchor = null;
+        Redraw();
+    }
+
+    /// <summary>
+    /// Scrolls while a selection's being dragged past the top or bottom of the view.
+    /// </summary>
+    /// <param name="rows">How many rows, negative for up</param>
+    public void DragScroll(int rows) => ScrollBy(rows);
+
+    /// <summary>
+    /// Gets the selected text as it is in the file: real tabs rather than the spaces they're
+    /// drawn as, and Windows line endings between lines.
+    /// </summary>
+    /// <param name="maxChars">The most to gather before giving up</param>
+    /// <returns>The text; null if nothing's selected or there's more than <paramref name="maxChars"/></returns>
+    public string? SelectedText(int maxChars)
+    {
+        if (_anchor is not { } anchor || anchor == _caret) return null;
+        var (start, end) = anchor < _caret ? (anchor, _caret) : (_caret, anchor);
+
+        // Even the most compact text takes a byte a character, so this much file is too much text.
+        if (end.Line - start.Line > (long)maxChars * 2) return null;
+
+        var text = new System.Text.StringBuilder();
+        int unit = _file.UnitSize;
+        long offset = start.Line;
+        while (true)
+        {
+            int read;
+            try
+            {
+                read = _file.Read(offset, _workspace.View);
+            }
+            catch (IOException)
+            {
+                return text.ToString();
+            }
+
+            if (read == 0) return text.ToString();
+
+            var data = _workspace.View.AsSpan(0, read);
+            int position = 0;
+            while (position < read)
+            {
+                int newline = _file.IndexOfNewline(data[position..]);
+                bool cutOff = newline < 0 && offset + read < _file.Length;
+
+                // A line that runs past the buffer is read again from its start, unless it's
+                // longer than the buffer, when it's taken as far as it goes.
+                if (cutOff && position > 0) break;
+
+                int lineEnd = newline < 0 ? read : position + newline;
+                long lineStart = offset + position;
+                var line = Decode(data[position..lineEnd]);
+                int from = lineStart == start.Line ? Math.Min(start.Index, line.Length) : 0;
+                int to = lineStart == end.Line ? Math.Min(end.Index, line.Length) : line.Length;
+                text.Append(line[from..Math.Max(from, to)]);
+
+                if (lineStart >= end.Line) return text.ToString();
+                if (text.Length > maxChars) return null;
+                text.Append("\r\n");
+
+                if (cutOff)
+                {
+                    long next = _file.LinesForward(lineStart, 1);
+                    if (next < 0) return text.ToString();
+                    position = read;
+                    offset = next - read;
+                    break;
+                }
+
+                position = newline < 0 ? read : lineEnd + unit;
+            }
+
+            offset += position;
+        }
+    }
+
+    /// <summary>
+    /// Finds the text position at a point in the view, walking the rows on screen the way
+    /// <see cref="Draw"/> lays them out, so it matches what's drawn through wrapping and tabs.
+    /// Below the last line is the end of the last line.
+    /// </summary>
+    /// <param name="x">The point's x, in the view</param>
+    /// <param name="y">The point's y, in the view</param>
+    /// <returns>The position</returns>
+    private TextPos PositionAt(int x, int y)
+    {
+        int read;
+        try
+        {
+            read = _file.Read(_top, _workspace.View);
+        }
+        catch (IOException)
+        {
+            return new TextPos(_top, 0);
+        }
+
+        y = Math.Max(0, y);
+        var data = _workspace.View.AsSpan(0, read);
+        int unit = _file.UnitSize;
+        int lineHeight = _workspace.LineHeight;
+        int rowTop = 0;
+        int position = 0;
+        int skipRows = _topRow;
+        var last = new TextPos(_top, 0);
+        while (position < read && rowTop < _workspace.Height)
+        {
+            int newline = _file.IndexOfNewline(data[position..]);
+            int end = newline < 0 ? read : position + newline;
+            long lineStart = _top + position;
+
+            var line = Decode(data[position..end]);
+            int count = ExpandTabs(line);
+            var text = _workspace.Expanded.AsSpan(0, count);
+            int start = 0, row = 0;
+            do
+            {
+                int rowEnd = Wrap ? Wrapping.RowEnd(text, start, Fit(text, start)) : count;
+                if (row++ >= skipRows)
+                {
+                    if (y < rowTop + lineHeight)
+                    {
+                        int column = ColumnAt(text, start, rowEnd, x - Margin);
+                        return new TextPos(lineStart, Selection.IndexAtColumn(_workspace.ColumnOf, line.Length, column));
+                    }
+
+                    rowTop += lineHeight;
+                }
+
+                start = rowEnd;
+            }
+            while (start < count);
+
+            last = new TextPos(lineStart, line.Length);
+            skipRows = 0;
+            position = newline < 0 ? read : end + unit;
+        }
+
+        return last;
+    }
+
+    /// <summary>
+    /// Finds the column nearest a distance into a row: a click on a character's right half lands
+    /// after it, as in any text box.
+    /// </summary>
+    private int ColumnAt(ReadOnlySpan<char> text, int rowStart, int rowEnd, int x)
+    {
+        int count = rowEnd - rowStart;
+        if (x <= 0 || count == 0) return rowStart;
+
+        int* widths = stackalloc int[count];
+        int fit;
+        SIZE size;
+        fixed (char* chars = text)
+        {
+            GetTextExtentExPointW(_workspace.MeasureDc, chars + rowStart, count, int.MaxValue, &fit, widths, &size);
+        }
+
+        int before = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (x < (before + widths[i]) / 2) return rowStart + i;
+            before = widths[i];
+        }
+
+        return rowEnd;
+    }
+
+    /// <summary>
+    /// Reads one line's text, decoded.
+    /// </summary>
+    private string LineText(long lineStart)
+    {
+        int read;
+        try
+        {
+            read = _file.Read(lineStart, _workspace.View.AsSpan(0, Workspace.MaxLineBytes + 4));
+        }
+        catch (IOException)
+        {
+            return "";
+        }
+
+        var bytes = _workspace.View.AsSpan(0, read);
+        int newline = _file.IndexOfNewline(bytes);
+        if (newline >= 0) bytes = bytes[..newline];
+        return new string(Decode(bytes));
+    }
+
+    private void Redraw()
+    {
+        if (IsActive) InvalidateRect(_hwnd, null, 0);
+    }
+
+    /// <summary>
     /// Draws one line, as one row or, wrapping, as many as it takes.
     /// </summary>
     /// <param name="dc">Where to draw</param>
     /// <param name="y">Where the line's first drawn row goes</param>
     /// <param name="bytes">The line's bytes, without its newline</param>
     /// <param name="skipRows">How many of its rows are scrolled off the top</param>
+    /// <param name="lineStart">The line's byte offset, to tell whether it's selected</param>
     /// <returns>Where the next line goes</returns>
-    private int DrawLine(nint dc, int y, ReadOnlySpan<byte> bytes, int skipRows)
+    private int DrawLine(nint dc, int y, ReadOnlySpan<byte> bytes, int skipRows, long lineStart)
     {
         var line = Decode(bytes);
+        int length = line.Length;
 
         uint fore = DefaultFore, back = DefaultBack;
         foreach (var rule in _workspace.Rules.Rules)
@@ -328,6 +606,7 @@ internal sealed unsafe class LogView : IDisposable
         SetTextColor(dc, fore);
         SetBkColor(dc, back);
 
+        var selected = SelectedColumns(lineStart, length);
         var text = _workspace.Expanded.AsSpan(0, count);
         int offset = _workspace.Settings.Values.TextOffset;
         int lineHeight = _workspace.LineHeight;
@@ -342,6 +621,13 @@ internal sealed unsafe class LogView : IDisposable
                 {
                     var rect = new RECT { left = 0, top = y, right = _workspace.Width, bottom = y + lineHeight };
                     ExtTextOutW(dc, Margin, y + offset, ETO_OPAQUE | ETO_CLIPPED, &rect, chars + start, (uint)(end - start), null);
+                    if (selected is { } columns)
+                    {
+                        DrawSelected(dc, y, chars, start, end, end >= count, columns);
+                        SetTextColor(dc, fore);
+                        SetBkColor(dc, back);
+                    }
+
                     y += lineHeight;
                 }
 
@@ -351,6 +637,49 @@ internal sealed unsafe class LogView : IDisposable
         }
 
         return y;
+    }
+
+    /// <summary>
+    /// Draws the selected part of one row over the top of it, in the selection's colours. A
+    /// selection that carries on to the next line shows a little past the row's end, so selecting
+    /// a line's end (and so its newline) can be seen.
+    /// </summary>
+    private void DrawSelected(nint dc, int y, char* chars, int rowStart, int rowEnd, bool lastRow, (int From, int To, bool PastEnd) columns)
+    {
+        int from = Math.Clamp(columns.From, rowStart, rowEnd);
+        int to = Math.Clamp(columns.To, rowStart, rowEnd);
+        bool marker = columns.PastEnd && lastRow;
+        if (from >= to && !marker) return;
+
+        int left = Margin + TextWidth(dc, chars + rowStart, from - rowStart);
+        int right = Margin + TextWidth(dc, chars + rowStart, to - rowStart);
+        if (marker) right += Math.Max(4, _workspace.AverageCharWidth / 2);
+
+        SetTextColor(dc, SelectedFore);
+        SetBkColor(dc, SelectedBack);
+        var rect = new RECT { left = left, top = y, right = right, bottom = y + _workspace.LineHeight };
+        ExtTextOutW(dc, left, y + _workspace.Settings.Values.TextOffset, ETO_OPAQUE | ETO_CLIPPED, &rect, chars + from, (uint)Math.Max(0, to - from), null);
+    }
+
+    /// <summary>
+    /// Works out which drawn columns of a line are selected.
+    /// </summary>
+    /// <param name="lineStart">The line's byte offset</param>
+    /// <param name="length">The line's length in characters</param>
+    /// <returns>The columns, after <see cref="ExpandTabs"/> has run for this line; null if none are</returns>
+    private (int From, int To, bool PastEnd)? SelectedColumns(long lineStart, int length)
+    {
+        if (_anchor is not { } anchor || anchor == _caret) return null;
+        var (start, end) = anchor < _caret ? (anchor, _caret) : (_caret, anchor);
+        return Selection.ColumnsOn(lineStart, length, start, end, _workspace.ColumnOf);
+    }
+
+    private static int TextWidth(nint dc, char* chars, int count)
+    {
+        if (count <= 0) return 0;
+        SIZE size;
+        GetTextExtentPoint32W(dc, chars, count, &size);
+        return size.cx;
     }
 
     /// <summary>
@@ -462,10 +791,13 @@ internal sealed unsafe class LogView : IDisposable
     private int ExpandTabs(ReadOnlySpan<char> line)
     {
         var expanded = _workspace.Expanded;
+        var columnOf = _workspace.ColumnOf;
         int tabWidth = _workspace.Settings.Values.TabWidth;
         int column = 0;
-        for (int i = 0; i < line.Length && column < Workspace.MaxLineChars; i++)
+        int i = 0;
+        for (; i < line.Length && column < Workspace.MaxLineChars; i++)
         {
+            columnOf[i] = column;
             char c = line[i];
             if (c != '\t')
             {
@@ -477,6 +809,8 @@ internal sealed unsafe class LogView : IDisposable
             while (spaces-- > 0 && column < Workspace.MaxLineChars) expanded[column++] = ' ';
         }
 
+        // Characters past the drawing limit, and the line's end, all sit at the last column.
+        for (; i <= line.Length; i++) columnOf[i] = column;
         return column;
     }
 

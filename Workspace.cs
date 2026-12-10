@@ -32,6 +32,13 @@ internal sealed unsafe class Workspace
 
     public char[] Expanded { get; } = new char[MaxLineChars];
 
+    /// <summary>
+    /// Gets each decoded character's drawn column, as worked out by expanding tabs, with one more
+    /// entry for the line's end. It's how a click on the screen finds its character, and a
+    /// selection finds where to draw.
+    /// </summary>
+    public int[] ColumnOf { get; } = new int[MaxLineBytes + 1];
+
     public uint Dpi { get; set; } = 96;
 
     public nint Font { get; private set; }

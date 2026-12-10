@@ -30,6 +30,8 @@ internal static unsafe class Native
     public const uint WM_MBUTTONUP = 0x0208;
     public const uint WM_MOUSEMOVE = 0x0200;
     public const uint WM_MOUSELEAVE = 0x02A3;
+    public const uint WM_LBUTTONUP = 0x0202, WM_LBUTTONDBLCLK = 0x0203, WM_CONTEXTMENU = 0x007B, WM_CAPTURECHANGED = 0x0215;
+    public const uint CS_DBLCLKS = 0x0008, TPM_RIGHTBUTTON = 0x0002, GMEM_MOVEABLE = 0x0002, CF_UNICODETEXT = 13;
     public const uint TME_LEAVE = 0x2;
     public const int PS_SOLID = 0;
     public const uint WM_PAINT = 0x000F;
@@ -63,6 +65,7 @@ internal static unsafe class Native
     public const int VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_END = 0x23, VK_HOME = 0x24;
     public const int VK_UP = 0x26, VK_DOWN = 0x28;
     public const int VK_TAB = 0x09, VK_SHIFT = 0x10;
+    public const int VK_ESCAPE = 0x1B;
 
     // GDI
     public const uint ETO_OPAQUE = 0x2, ETO_CLIPPED = 0x4;
@@ -234,6 +237,18 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern uint GetSysColor(int index);
     [DllImport("user32", ExactSpelling = true)] public static extern int DrawTextW(nint hdc, char* text, int count, RECT* rect, uint format);
     [DllImport("user32", ExactSpelling = true)] public static extern int TrackMouseEvent(TRACKMOUSEEVENT* track);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint SetCapture(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern int ReleaseCapture();
+    [DllImport("user32", ExactSpelling = true)] public static extern nint GetCapture();
+    [DllImport("user32", ExactSpelling = true)] public static extern int KillTimer(nint hwnd, nuint id);
+    [DllImport("user32", ExactSpelling = true)] public static extern int TrackPopupMenu(nint menu, uint flags, int x, int y, int reserved, nint hwnd, RECT* rect);
+    [DllImport("user32", ExactSpelling = true)] public static extern int DestroyMenu(nint menu);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetCursorPos(POINT* point);
+    [DllImport("user32", ExactSpelling = true)] public static extern int ClientToScreen(nint hwnd, POINT* point);
+    [DllImport("user32", ExactSpelling = true)] public static extern int OpenClipboard(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern int EmptyClipboard();
+    [DllImport("user32", ExactSpelling = true)] public static extern nint SetClipboardData(uint format, nint data);
+    [DllImport("user32", ExactSpelling = true)] public static extern int CloseClipboard();
     [DllImport("user32", ExactSpelling = true)] public static extern int AppendMenuW(nint menu, uint flags, nuint id, char* text);
     [DllImport("user32", ExactSpelling = true)] public static extern int PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
 
@@ -266,6 +281,10 @@ internal static unsafe class Native
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetSaveFileNameW(OPENFILENAMEW* ofn);
     [DllImport("kernel32", ExactSpelling = true)] public static extern nint GetModuleHandleW(char* name);
     [DllImport("kernel32", ExactSpelling = true)] public static extern int GetFileInformationByHandle(nint file, BY_HANDLE_FILE_INFORMATION* info);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern nint GlobalAlloc(uint flags, nuint bytes);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern void* GlobalLock(nint memory);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern int GlobalUnlock(nint memory);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern nint GlobalFree(nint memory);
 
     // winhttp
     public const uint WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY = 4;

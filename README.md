@@ -24,6 +24,7 @@ Neither needs .NET installed.
 - The tabs you have open are saved as you go, and reopened next time. Starting Lostek with files to open is a one-off: it opens just those, and leaves the saved tabs alone
 - **File → Save session as** saves the open tabs as a named session, and **File → Open session** lists them to switch back to. They're text files in a `sessions` folder beside the settings; rename or delete them in the Save or Open dialog, or in Explorer
 - Up/Down, PgUp/PgDn, mouse wheel, Home/End
+- Drag to select text (past the top or bottom and it scrolls along), Shift+click to extend, double-click for a word; Ctrl+C copies it as it is in the file, real tabs and all, and Ctrl+A selects everything. Right-click for Copy and Select all too. A copy is limited to 16 million characters
 - End (or scrolling to the bottom) follows the tail; scrolling up stops following
 - Alt+Z wraps long lines onto the next row, or stops wrapping them; the choice is saved
 - Ctrl+H opens the highlight rules, and Ctrl+, the settings, in your .txt editor; saving either applies the change straight away
@@ -31,7 +32,7 @@ Neither needs .NET installed.
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Exit), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Exit), **Edit** (Copy, Select all), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
 ## Settings and highlight rules
 

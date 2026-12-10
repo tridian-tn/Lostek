@@ -18,6 +18,8 @@ internal static unsafe class AppMenu
     private const uint CloseTabId = 102;
     private const uint SaveSessionId = 103;
     private const uint BrowseSessionsId = 104;
+    private const uint CopyId = 150;
+    private const uint SelectAllId = 151;
 
     // The Open session submenu's entries, one per saved session, from here up.
     private const uint FirstSessionId = 1000;
@@ -33,6 +35,7 @@ internal static unsafe class AppMenu
     private const uint AboutId = 301;
 
     private static nint _fileMenu;
+    private static nint _editMenu;
     private static nint _sessionsMenu;
     private static List<(string Name, string Path)> _sessions = [];
     private static nint _viewMenu;
@@ -63,6 +66,9 @@ internal static unsafe class AppMenu
         Append(_viewMenu, EditRulesId, "Edit &highlight rules...\tCtrl+H");
         Append(_viewMenu, EditSettingsId, "Edit &settings...\tCtrl+,");
 
+        _editMenu = CreatePopupMenu();
+        AddEditItems(_editMenu);
+
         nint help = CreatePopupMenu();
         Append(help, CheckUpdatesId, "&Check for updates...");
         AppendMenuW(help, MF_SEPARATOR, 0, null);
@@ -70,6 +76,7 @@ internal static unsafe class AppMenu
 
         nint bar = CreateMenu();
         AppendPopup(bar, _fileMenu, "&File");
+        AppendPopup(bar, _editMenu, "&Edit");
         AppendPopup(bar, _viewMenu, "&View");
         AppendPopup(bar, help, "&Help");
         SetMenu(hwnd, bar);
@@ -90,6 +97,7 @@ internal static unsafe class AppMenu
         }
 
         if (menu == _sessionsMenu) FillSessions();
+        if (menu == _editMenu) EnableEditItems(menu);
         if (menu != _viewMenu) return;
 
         CheckMenuItem(menu, FollowId, MainWindow.Following ? MF_CHECKED : MF_UNCHECKED);
@@ -111,6 +119,8 @@ internal static unsafe class AppMenu
             case CloseTabId: MainWindow.CloseActive(); return true;
             case SaveSessionId: MainWindow.SaveSessionAs(); return true;
             case BrowseSessionsId: MainWindow.BrowseSessions(); return true;
+            case CopyId: MainWindow.Copy(); return true;
+            case SelectAllId: MainWindow.SelectAll(); return true;
             case >= FirstSessionId when id - FirstSessionId < _sessions.Count:
                 MainWindow.LoadSession(_sessions[(int)(id - FirstSessionId)].Path);
                 return true;
@@ -175,6 +185,30 @@ internal static unsafe class AppMenu
             Name = "Update check",
         };
         thread.Start();
+    }
+
+    /// <summary>
+    /// Makes the menu that right-clicking the text shows. The caller shows it and then destroys it.
+    /// </summary>
+    /// <returns>The menu</returns>
+    public static nint CreateContextMenu()
+    {
+        nint menu = CreatePopupMenu();
+        AddEditItems(menu);
+        EnableEditItems(menu);
+        return menu;
+    }
+
+    private static void AddEditItems(nint menu)
+    {
+        Append(menu, CopyId, "&Copy\tCtrl+C");
+        Append(menu, SelectAllId, "Select &all\tCtrl+A");
+    }
+
+    private static void EnableEditItems(nint menu)
+    {
+        EnableMenuItem(menu, CopyId, MainWindow.HasSelection ? MF_ENABLED : MF_GRAYED);
+        EnableMenuItem(menu, SelectAllId, MainWindow.HasTabs ? MF_ENABLED : MF_GRAYED);
     }
 
     /// <summary>

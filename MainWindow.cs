@@ -11,6 +11,14 @@ namespace Lostek;
 internal static unsafe class MainWindow
 {
     private const nuint PollTimerId = 1;
+    private const nuint DragTimerId = 2;
+    private const uint DragMilliseconds = 50;
+
+    /// <summary>
+    /// The most text a copy takes. Ctrl+A on a 2 GB log would otherwise try to put it all on the
+    /// clipboard.
+    /// </summary>
+    private const int MaxCopyChars = 16 * 1024 * 1024;
     private const uint PollMilliseconds = 250;
     private const int VK_OEM_COMMA = 0xBC;
     private const uint HintFore = 0x808080;
@@ -25,6 +33,12 @@ internal static unsafe class MainWindow
     private static nint _view;
     private static int _active = -1;
     private static string? _title;
+
+    // A selection being dragged: where the mouse is, which may be outside the view while it
+    // scrolls the text along.
+    private static bool _dragging;
+    private static int _dragX;
+    private static int _dragY;
 
     /// <summary>
     /// Whether this run was started with files to open. If so, it's a one-off: the saved session
@@ -47,6 +61,8 @@ internal static unsafe class MainWindow
     public static bool Wrapping => Workspace.Settings.Values.Wrap;
 
     public static bool HasTabs => Tabs.Count > 0;
+
+    public static bool HasSelection => Active?.HasSelection ?? false;
 
     /// <summary>
     /// Creates the windows, opens the files named on the command line or else reopens the last
@@ -80,6 +96,7 @@ internal static unsafe class MainWindow
             var view = new WNDCLASSEXW
             {
                 cbSize = (uint)sizeof(WNDCLASSEXW),
+                style = CS_DBLCLKS,
                 lpfnWndProc = &ViewProc,
                 hInstance = instance,
                 hCursor = arrow,
@@ -272,6 +289,24 @@ internal static unsafe class MainWindow
 
     public static void EditRules() => Edit(Workspace.Rules);
 
+    public static void SelectAll() => Active?.SelectAll();
+
+    /// <summary>
+    /// Copies the selection to the clipboard, as text.
+    /// </summary>
+    public static void Copy()
+    {
+        if (Active is not { HasSelection: true } tab) return;
+
+        if (tab.SelectedText(MaxCopyChars) is not { } text)
+        {
+            ShowError($"The selection's too big to copy: the most is {MaxCopyChars / (1024 * 1024)} million characters.");
+            return;
+        }
+
+        if (!SetClipboardText(text)) ShowError("Couldn't put the text on the clipboard. Another program may be holding it; try again.");
+    }
+
     public static void EditSettings() => Edit(Workspace.Settings);
 
     [UnmanagedCallersOnly]
@@ -371,6 +406,33 @@ internal static unsafe class MainWindow
                 return 0;
             case WM_LBUTTONDOWN:
                 SetFocus(hwnd);
+                if (Active is { } tab)
+                {
+                    tab.StartSelection((short)LoWord(lParam), (short)HiWord(lParam), GetKeyState(VK_SHIFT) < 0);
+                    _dragging = true;
+                    SetCapture(hwnd);
+                }
+
+                return 0;
+            case WM_LBUTTONDBLCLK:
+                Active?.SelectWordAt((short)LoWord(lParam), (short)HiWord(lParam));
+                return 0;
+            case WM_MOUSEMOVE when _dragging:
+                Drag(hwnd, (short)LoWord(lParam), (short)HiWord(lParam));
+                return 0;
+            case WM_LBUTTONUP:
+                if (_dragging) ReleaseCapture();
+                return 0;
+            case WM_CAPTURECHANGED:
+                // However the drag ended, whether by letting go or by something taking the mouse.
+                _dragging = false;
+                KillTimer(hwnd, DragTimerId);
+                return 0;
+            case WM_TIMER when wParam == (nint)DragTimerId:
+                DragScroll();
+                return 0;
+            case WM_CONTEXTMENU:
+                ShowContextMenu(hwnd, lParam);
                 return 0;
             case WM_VSCROLL:
                 Active?.OnScrollBar(LoWord(wParam));
@@ -396,6 +458,95 @@ internal static unsafe class MainWindow
     }
 
     /// <summary>
+    /// Follows the mouse while a selection's dragged. Past the top or bottom of the view, a timer
+    /// keeps scrolling the text along until the mouse comes back or lets go.
+    /// </summary>
+    private static void Drag(nint hwnd, int x, int y)
+    {
+        _dragX = x;
+        _dragY = y;
+        Active?.ExtendSelection(x, Math.Clamp(y, 0, Math.Max(0, Workspace.Height - 1)));
+
+        bool outside = y < 0 || y >= Workspace.Height;
+        if (outside) SetTimer(hwnd, DragTimerId, DragMilliseconds, 0);
+        else KillTimer(hwnd, DragTimerId);
+    }
+
+    /// <summary>
+    /// Scrolls a dragged selection along, faster the further the mouse is past the view's edge.
+    /// </summary>
+    private static void DragScroll()
+    {
+        if (Active is not { } tab) return;
+
+        int lineHeight = Workspace.LineHeight;
+        int past = _dragY < 0 ? -_dragY : _dragY - Workspace.Height + 1;
+        int rows = Math.Min(10, 1 + past / Math.Max(1, lineHeight));
+        tab.DragScroll(_dragY < 0 ? -rows : rows);
+        tab.ExtendSelection(_dragX, Math.Clamp(_dragY, 0, Math.Max(0, Workspace.Height - 1)));
+    }
+
+    /// <summary>
+    /// Shows Copy and Select all at the mouse, or at the view's corner when the menu key was used.
+    /// </summary>
+    private static void ShowContextMenu(nint hwnd, nint lParam)
+    {
+        POINT at;
+        if (lParam == -1)
+        {
+            at = new POINT { x = 0, y = 0 };
+            ClientToScreen(hwnd, &at);
+        }
+        else
+        {
+            at = new POINT { x = (short)LoWord(lParam), y = (short)HiWord(lParam) };
+        }
+
+        nint menu = AppMenu.CreateContextMenu();
+        TrackPopupMenu(menu, TPM_RIGHTBUTTON, at.x, at.y, 0, _frame, null);
+        DestroyMenu(menu);
+    }
+
+    /// <summary>
+    /// Puts text on the clipboard.
+    /// </summary>
+    /// <returns>False if the clipboard couldn't be had</returns>
+    private static bool SetClipboardText(string text)
+    {
+        // Other programs open the clipboard for a moment whenever it changes (clipboard history,
+        // for one), so a busy clipboard is worth a few more tries before giving up.
+        bool opened = false;
+        for (int attempt = 0; attempt < 10 && !opened; attempt++)
+        {
+            opened = OpenClipboard(_frame) != 0;
+            if (!opened) Thread.Sleep(20);
+        }
+
+        if (!opened) return false;
+        try
+        {
+            EmptyClipboard();
+            nuint bytes = (nuint)((text.Length + 1) * sizeof(char));
+            nint memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if (memory == 0) return false;
+
+            char* target = (char*)GlobalLock(memory);
+            text.AsSpan().CopyTo(new Span<char>(target, text.Length));
+            target[text.Length] = '\0';
+            GlobalUnlock(memory);
+
+            // The clipboard owns the memory once it's taken it; until then it's still ours to free.
+            if (SetClipboardData(CF_UNICODETEXT, memory) != 0) return true;
+            GlobalFree(memory);
+            return false;
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+    }
+
+    /// <summary>
     /// Handles the keys that belong to the window rather than to one tab, then hands the rest to
     /// the tab on show.
     /// </summary>
@@ -408,6 +559,9 @@ internal static unsafe class MainWindow
             case 'O' when control: ShowOpenDialog(); return true;
             case 'W' when control: CloseActive(); return true;
             case 'H' when control: EditRules(); return true;
+            case 'C' when control: Copy(); return true;
+            case 'A' when control: SelectAll(); return true;
+            case VK_ESCAPE when Active is { HasSelection: true } tab: tab.ClearSelection(); return true;
             case VK_OEM_COMMA when control: EditSettings(); return true;
             case VK_TAB when control: Cycle(shift ? -1 : 1); return true;
             case VK_NEXT when control: Cycle(1); return true;
