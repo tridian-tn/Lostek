@@ -19,6 +19,8 @@ internal static unsafe class AppMenu
     private const uint SaveSessionId = 103;
     private const uint BrowseSessionsId = 104;
     private const uint ExportId = 105;
+    private const uint ExportSettingsId = 106;
+    private const uint ImportSettingsId = 107;
     private const uint CopyId = 150;
     private const uint SelectAllId = 151;
     private const uint FindId = 152;
@@ -42,6 +44,10 @@ internal static unsafe class AppMenu
     private const uint NextTabId = 205;
     private const uint PreviousTabId = 206;
     private const uint FilterId = 207;
+
+    // View > Encoding: worked out, then each encoding in TextEncoding's order.
+    private const uint DetectEncodingId = 210;
+    private const uint FirstEncodingId = 211;
     private const uint CheckUpdatesId = 300;
     private const uint AboutId = 301;
 
@@ -52,6 +58,7 @@ internal static unsafe class AppMenu
     private static SavedSearch[] _searches = [];
     private static List<(string Name, string Path)> _sessions = [];
     private static nint _viewMenu;
+    private static nint _encodingMenu;
     private static UpdateResult? _result;
     private static int _checking;
 
@@ -67,6 +74,9 @@ internal static unsafe class AppMenu
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
         Append(_fileMenu, ExportId, "&Export filter results...");
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
+        Append(_fileMenu, ExportSettingsId, "Export se&ttings...");
+        Append(_fileMenu, ImportSettingsId, "&Import settings...");
+        AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
         Append(_fileMenu, ExitId, "E&xit\tAlt+F4");
 
         _viewMenu = CreatePopupMenu();
@@ -78,6 +88,11 @@ internal static unsafe class AppMenu
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, WrapId, "&Wrap long lines\tAlt+Z");
         Append(_viewMenu, FilterId, "F&ilter pane\tCtrl+L");
+        _encodingMenu = CreatePopupMenu();
+        Append(_encodingMenu, DetectEncodingId, "&Detect automatically");
+        AppendMenuW(_encodingMenu, MF_SEPARATOR, 0, null);
+        foreach (var encoding in Enum.GetValues<TextEncoding>()) Append(_encodingMenu, FirstEncodingId + (uint)encoding, TextEncodings.Label(encoding));
+        AppendPopup(_viewMenu, _encodingMenu, "&Encoding");
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, EditRulesId, "Edit &highlight rules...\tCtrl+H");
         Append(_viewMenu, EditSettingsId, "Edit &settings...\tCtrl+,");
@@ -121,6 +136,18 @@ internal static unsafe class AppMenu
 
         if (menu == _sessionsMenu) FillSessions();
         if (menu == _searchesMenu) FillSearches(menu);
+        if (menu == _encodingMenu)
+        {
+            var chosen = MainWindow.ChosenEncoding;
+            CheckMenuItem(menu, DetectEncodingId, chosen is null ? MF_CHECKED : MF_UNCHECKED);
+            EnableMenuItem(menu, DetectEncodingId, tabItems);
+            foreach (var encoding in Enum.GetValues<TextEncoding>())
+            {
+                CheckMenuItem(menu, FirstEncodingId + (uint)encoding, chosen == encoding ? MF_CHECKED : MF_UNCHECKED);
+                EnableMenuItem(menu, FirstEncodingId + (uint)encoding, tabItems);
+            }
+        }
+
         if (menu == _editMenu) EnableEditItems(menu);
         if (menu != _viewMenu) return;
 
@@ -145,6 +172,8 @@ internal static unsafe class AppMenu
             case SaveSessionId: MainWindow.SaveSessionAs(); return true;
             case BrowseSessionsId: MainWindow.BrowseSessions(); return true;
             case ExportId: MainWindow.ExportFilterResults(); return true;
+            case ExportSettingsId: MainWindow.ExportSettings(); return true;
+            case ImportSettingsId: MainWindow.ImportSettings(); return true;
             case CopyId: MainWindow.Copy(); return true;
             case SelectAllId: MainWindow.SelectAll(); return true;
             case FindId: FindBar.Open(); return true;
@@ -163,6 +192,8 @@ internal static unsafe class AppMenu
             case GoTopId: MainWindow.GoTop(); return true;
             case WrapId: MainWindow.ToggleWrap(); return true;
             case FilterId: MainWindow.ToggleFilter(); return true;
+            case DetectEncodingId: MainWindow.ChooseEncoding(null); return true;
+            case >= FirstEncodingId and < FirstEncodingId + 3: MainWindow.ChooseEncoding((TextEncoding)(id - FirstEncodingId)); return true;
             case NextTabId: MainWindow.Cycle(1); return true;
             case PreviousTabId: MainWindow.Cycle(-1); return true;
             case EditRulesId: MainWindow.EditRules(); return true;

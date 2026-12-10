@@ -531,7 +531,7 @@ internal static unsafe class FilterPane
         if (_matcher is { } matcher && _active() is { } tab)
         {
             nint hwnd = _hwnd;
-            _filter = new Filter(tab.Path, matcher, _exclude, () => PostMessageW(hwnd, WM_FILTER_CHANGED, 0, 0));
+            _filter = new Filter(tab.Path, matcher, _exclude, () => PostMessageW(hwnd, WM_FILTER_CHANGED, 0, 0), encoding: tab.ChosenEncoding);
         }
 
         UpdateScrollBar();

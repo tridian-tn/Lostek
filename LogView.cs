@@ -90,6 +90,25 @@ internal sealed unsafe class LogView : IDisposable
     /// </summary>
     public bool Following => _follow;
 
+    /// <summary>
+    /// Gets the encoding chosen by hand for this tab; null when it's worked out from the file.
+    /// </summary>
+    public TextEncoding? ChosenEncoding => _file.ChosenEncoding;
+
+    /// <summary>
+    /// Reads the file in a given encoding, or goes back to working it out, staying on the same
+    /// part of the file. The selection goes, because its offsets may not mean the same text.
+    /// </summary>
+    /// <param name="encoding">The encoding; null to work it out from the file</param>
+    public void ChooseEncoding(TextEncoding? encoding)
+    {
+        _file.ChooseEncoding(encoding);
+        _anchor = null;
+        _measuredTop = -1;
+        Position = _follow ? TailPosition() : (_file.LineStartAt(_top), 0);
+        Changed();
+    }
+
     private bool Wrap => _workspace.Settings.Values.Wrap;
 
     private int VisibleRows => _workspace.VisibleRows;
@@ -282,7 +301,7 @@ internal sealed unsafe class LogView : IDisposable
     /// </summary>
     /// <returns>The title, without the app's name</returns>
     public string Title() =>
-        $"{Name} ({FormatSize(_file.Length)}{EncodingLabel(_file.Encoding)}){(_follow ? " - following" : "")}{(IsMissing ? " - missing" : "")} - {System.IO.Path.GetDirectoryName(_file.Path)}";
+        $"{Name} ({FormatSize(_file.Length)}{EncodingLabel()}){(_follow ? " - following" : "")}{(IsMissing ? " - missing" : "")} - {System.IO.Path.GetDirectoryName(_file.Path)}";
 
     /// <summary>
     /// Sets the scroll bar for this tab, when it's the one on show.
@@ -1042,12 +1061,14 @@ internal sealed unsafe class LogView : IDisposable
         return (uint)Math.Clamp(_visibleBytes * ScrollRange / length, 1, ScrollRange);
     }
 
-    private static string EncodingLabel(TextEncoding encoding) => encoding switch
+    /// <summary>
+    /// Says what encoding the file's read in, for the title: only when it's UTF-16, or chosen by hand.
+    /// </summary>
+    private string EncodingLabel()
     {
-        TextEncoding.Utf16LittleEndian => ", UTF-16 LE",
-        TextEncoding.Utf16BigEndian => ", UTF-16 BE",
-        _ => "",
-    };
+        if (_file.ChosenEncoding is { } chosen) return $", {TextEncodings.Label(chosen)}, chosen";
+        return _file.Encoding == TextEncoding.Utf8 ? "" : $", {TextEncodings.Label(_file.Encoding)}";
+    }
 
     private static string FormatSize(long bytes) => bytes switch
     {

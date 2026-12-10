@@ -1,15 +1,26 @@
 namespace Lostek;
 
 /// <summary>
-/// The tabs that were open: each file, in order, and which one was on show.
+/// The tabs that were open: each file, in order, which one was on show, and any encoding chosen
+/// for a file by hand.
 /// </summary>
 /// <param name="Paths">Each tab's file</param>
 /// <param name="Active">The index of the tab on show, or -1 when there are none</param>
-internal sealed record SessionState(IReadOnlyList<string> Paths, int Active)
+/// <param name="Encodings">Each tab's chosen encoding, null where it's worked out; null for none chosen at all</param>
+internal sealed record SessionState(IReadOnlyList<string> Paths, int Active, IReadOnlyList<TextEncoding?>? Encodings = null)
 {
     public static readonly SessionState Empty = new([], -1);
 
-    public bool Equals(SessionState? other) => other is not null && Active == other.Active && Paths.SequenceEqual(other.Paths, StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Gets the encoding chosen for a tab.
+    /// </summary>
+    /// <param name="index">The tab</param>
+    /// <returns>The encoding, or null if it's worked out from the file</returns>
+    public TextEncoding? EncodingOf(int index) => Encodings is { } encodings && index < encodings.Count ? encodings[index] : null;
+
+    public bool Equals(SessionState? other) =>
+        other is not null && Active == other.Active && Paths.SequenceEqual(other.Paths, StringComparer.OrdinalIgnoreCase)
+        && Enumerable.Range(0, Paths.Count).All(i => EncodingOf(i) == other.EncodingOf(i));
 
     public override int GetHashCode() => HashCode.Combine(Active, Paths.Count);
 }
@@ -73,20 +84,26 @@ internal static class Session
     {
         var text = new System.Text.StringBuilder();
         text.Append("# Lostek session: a set of tabs, in order, and which was on show.\r\n\r\n");
-        foreach (string path in state.Paths) text.Append("tab = ").Append(path).Append("\r\n");
+        for (int i = 0; i < state.Paths.Count; i++)
+        {
+            text.Append("tab = ").Append(state.Paths[i]).Append("\r\n");
+            if (state.EncodingOf(i) is { } encoding) text.Append("encoding = ").Append(TextEncodings.Name(encoding)).Append("\r\n");
+        }
+
         if (state.Active >= 0) text.Append("active = ").Append(state.Active).Append("\r\n");
         return text.ToString();
     }
 
     /// <summary>
     /// Reads a session written by <see cref="Format"/>. Lines it doesn't recognise are skipped, and
-    /// an active tab that's out of range falls back to the last.
+    /// an active tab that's out of range falls back to the last. An encoding is for the tab before it.
     /// </summary>
     /// <param name="text">The file's contents</param>
     /// <returns>The session</returns>
     public static SessionState Parse(string text)
     {
         var paths = new List<string>();
+        var encodings = new List<TextEncoding?>();
         int active = -1;
         foreach (string raw in text.Split('\n'))
         {
@@ -98,12 +115,23 @@ internal static class Session
 
             string name = line[..equals].Trim().ToLowerInvariant();
             string value = line[(equals + 1)..].Trim();
-            if (name == "tab" && value.Length > 0) paths.Add(value);
-            else if (name == "active" && int.TryParse(value, out int index)) active = index;
+            if (name == "tab" && value.Length > 0)
+            {
+                paths.Add(value);
+                encodings.Add(null);
+            }
+            else if (name == "encoding" && encodings.Count > 0)
+            {
+                encodings[^1] = TextEncodings.Parse(value);
+            }
+            else if (name == "active" && int.TryParse(value, out int index))
+            {
+                active = index;
+            }
         }
 
         if (paths.Count == 0) return SessionState.Empty;
-        return new SessionState(paths, active >= 0 && active < paths.Count ? active : paths.Count - 1);
+        return new SessionState(paths, active >= 0 && active < paths.Count ? active : paths.Count - 1, encodings.Any(e => e is not null) ? encodings : null);
     }
 
     /// <summary>

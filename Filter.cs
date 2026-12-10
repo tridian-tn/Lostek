@@ -101,6 +101,7 @@ internal sealed class Filter : IDisposable
     private readonly FilterResults _results;
     private readonly AutoResetEvent _wake = new(false);
     private readonly string _path;
+    private readonly TextEncoding? _encoding;
     private readonly Action _changed;
     private volatile bool _stopped;
     private int _noticePending;
@@ -118,9 +119,11 @@ internal sealed class Filter : IDisposable
     /// <param name="exclude">Let through the lines that don't match, rather than the ones that do</param>
     /// <param name="changed">Called, on the filter's thread, when there's something new to show; not again until <see cref="Noticed"/></param>
     /// <param name="mostKept">The most lines kept</param>
-    public Filter(string path, Matcher matcher, bool exclude, Action changed, int mostKept = MostKept)
+    /// <param name="encoding">The encoding chosen for the file, if it's not to be worked out</param>
+    public Filter(string path, Matcher matcher, bool exclude, Action changed, int mostKept = MostKept, TextEncoding? encoding = null)
     {
         _path = path;
+        _encoding = encoding;
         Matcher = matcher;
         Exclude = exclude;
         _changed = changed;
@@ -216,7 +219,7 @@ internal sealed class Filter : IDisposable
                 {
                     if (file is null || scan is null)
                     {
-                        file = new LogFile(_path);
+                        file = new LogFile(_path, _encoding);
                         scan = new FilterScan(file, Matcher, Exclude, () => _stopped);
                     }
                     else if (file.ReopenIfReplaced() | file.Refresh() < scan.Offset)

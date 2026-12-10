@@ -433,12 +433,13 @@ internal static unsafe class FindBar
         if (!_statusIsError) SetStatus("", false);
 
         string path = tab.Path;
+        var encoding = tab.ChosenEncoding;
         var thread = new Thread(() =>
         {
             SearchHit? hit = null;
             try
             {
-                using var file = new LogFile(path);
+                using var file = new LogFile(path, encoding);
                 long length = Math.Max(1, file.Length);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 var search = new TextSearch(

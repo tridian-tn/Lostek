@@ -12,7 +12,7 @@ internal abstract class ConfigFile
     /// keeps all of them there, so an older portable copy that predates one of the files doesn't
     /// quietly start writing it to the user's profile.
     /// </summary>
-    private static readonly string[] FileNames = ["highlight.txt", "settings.txt", "searches.txt"];
+    private static readonly string[] FileNames = ["settings.txt", "highlight.txt", "searches.txt"];
 
     private readonly string _defaultText;
     private DateTime _lastWrite;
@@ -28,7 +28,28 @@ internal abstract class ConfigFile
         _defaultText = defaultText;
     }
 
+    /// <summary>
+    /// Gets every config file's name, in the order they're exported.
+    /// </summary>
+    public static IReadOnlyList<string> Names => FileNames;
+
     public string Path { get; }
+
+    /// <summary>
+    /// Gets the file's text: what's on disk, or the defaults if it's missing or can't be read.
+    /// </summary>
+    /// <returns>The text</returns>
+    public string CurrentText()
+    {
+        try
+        {
+            return File.Exists(Path) ? File.ReadAllText(Path) : _defaultText;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return _defaultText;
+        }
+    }
 
     /// <summary>
     /// Gets the number of lines in the file that couldn't be read, so the window can say so.

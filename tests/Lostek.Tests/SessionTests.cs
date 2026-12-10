@@ -10,6 +10,45 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public void ChosenEncodings_AreSavedWithTheirTabs()
+    {
+        var state = new SessionState([@"C:\logs\a.log", @"C:\logs\b.log", @"C:\logs\c.log"], 1, [null, TextEncoding.Utf16LittleEndian, TextEncoding.Utf8]);
+
+        string text = Session.Format(state);
+        var read = Session.Parse(text);
+
+        Assert.Contains("tab = C:\\logs\\b.log\r\nencoding = utf-16le\r\n", text);
+        Assert.Equal(state, read);
+        Assert.Equal([null, TextEncoding.Utf16LittleEndian, TextEncoding.Utf8], Enumerable.Range(0, 3).Select(read.EncodingOf));
+    }
+
+    [Fact]
+    public void ASessionWithoutEncodings_IsWrittenAsBefore()
+    {
+        string text = Session.Format(new SessionState([@"C:\logs\a.log"], 0));
+
+        Assert.DoesNotContain("encoding", text);
+        Assert.Null(Session.Parse(text).Encodings);
+    }
+
+    [Fact]
+    public void Sessions_DifferingOnlyInEncoding_AreNotEqual()
+    {
+        var auto = new SessionState([@"C:\logs\a.log"], 0);
+
+        Assert.NotEqual(auto, auto with { Encodings = [TextEncoding.Utf16BigEndian] });
+        Assert.Equal(auto, auto with { Encodings = [null] });
+    }
+
+    [Fact]
+    public void AnUnknownEncoding_IsTakenAsWorkedOut()
+    {
+        var read = Session.Parse("tab = C:\\a.log\nencoding = ebcdic\nactive = 0\n");
+
+        Assert.Null(read.EncodingOf(0));
+    }
+
+    [Fact]
     public void Format_ThenParse_GivesTheSameSession()
     {
         var state = new SessionState([@"C:\logs\app.log", @"D:\some folder\web server.log"], 1);

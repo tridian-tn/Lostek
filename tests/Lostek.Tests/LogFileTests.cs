@@ -188,6 +188,44 @@ public sealed class LogFileTests : IDisposable
         Assert.Equal(-1, file.IndexOfNewline(Text.Unicode.GetBytes("abc")));
     }
 
+    [Fact]
+    public void AChosenEncoding_IsUsedWhateverTheFileLooksLike()
+    {
+        // UTF-16 with no byte-order mark and no ASCII, so no zero bytes to give it away.
+        byte[] content = System.Text.Encoding.Unicode.GetBytes("日本語\n中文\n");
+        using var detected = Open(content);
+        Assert.Equal(TextEncoding.Utf8, detected.Encoding);
+
+        using var chosen = new LogFile(Create(content), TextEncoding.Utf16LittleEndian);
+        Assert.Equal(TextEncoding.Utf16LittleEndian, chosen.Encoding);
+        Assert.Equal(8, chosen.TailStart(1));
+    }
+
+    [Fact]
+    public void ChooseEncoding_SwitchesAndSwitchesBack()
+    {
+        // Odd length: as UTF-16 the last byte isn't a whole character.
+        using var file = Open(System.Text.Encoding.UTF8.GetBytes("abc\ndefg\n"));
+        Assert.Equal(9, file.Length);
+
+        file.ChooseEncoding(TextEncoding.Utf16BigEndian);
+        Assert.Equal((TextEncoding.Utf16BigEndian, (TextEncoding?)TextEncoding.Utf16BigEndian), (file.Encoding, file.ChosenEncoding));
+        Assert.Equal(0, file.TailStart(1) % 2);
+
+        file.ChooseEncoding(null);
+        Assert.Equal((TextEncoding.Utf8, (TextEncoding?)null), (file.Encoding, file.ChosenEncoding));
+        Assert.Equal(4, file.TailStart(1));
+    }
+
+    [Theory]
+    [InlineData(TextEncoding.Utf8)]
+    [InlineData(TextEncoding.Utf16LittleEndian)]
+    [InlineData(TextEncoding.Utf16BigEndian)]
+    internal void EncodingNames_ReadBack(TextEncoding encoding)
+    {
+        Assert.Equal(encoding, TextEncodings.Parse(TextEncodings.Name(encoding)));
+    }
+
     private LogFile Open(byte[] content) => new(Create(content));
 
     private string Create(byte[] content)

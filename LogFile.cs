@@ -16,6 +16,44 @@ internal enum TextEncoding
 }
 
 /// <summary>
+/// Names for encodings: short ones for files, and longer ones to show.
+/// </summary>
+internal static class TextEncodings
+{
+    /// <summary>
+    /// Gets an encoding's name as it's written in a session file.
+    /// </summary>
+    public static string Name(TextEncoding encoding) => encoding switch
+    {
+        TextEncoding.Utf16LittleEndian => "utf-16le",
+        TextEncoding.Utf16BigEndian => "utf-16be",
+        _ => "utf-8",
+    };
+
+    /// <summary>
+    /// Reads an encoding's name as written by <see cref="Name"/>.
+    /// </summary>
+    /// <returns>The encoding, or null for a name it doesn't know</returns>
+    public static TextEncoding? Parse(string name) => name.Trim().ToLowerInvariant() switch
+    {
+        "utf-8" => TextEncoding.Utf8,
+        "utf-16le" => TextEncoding.Utf16LittleEndian,
+        "utf-16be" => TextEncoding.Utf16BigEndian,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Gets an encoding's name as it's shown.
+    /// </summary>
+    public static string Label(TextEncoding encoding) => encoding switch
+    {
+        TextEncoding.Utf16LittleEndian => "UTF-16 LE",
+        TextEncoding.Utf16BigEndian => "UTF-16 BE",
+        _ => "UTF-8 or ANSI",
+    };
+}
+
+/// <summary>
 /// A log file read in place. Nothing is cached beyond one scan buffer: every question about
 /// line positions is answered by reading the few kilobytes around the position asked about,
 /// so memory use doesn't depend on the file's size.
@@ -45,9 +83,11 @@ internal sealed unsafe class LogFile : IDisposable
     /// Opens the file without locking it, so whoever's writing it can keep writing, rename it or delete it.
     /// </summary>
     /// <param name="path">The file to open</param>
-    public LogFile(string path)
+    /// <param name="encoding">The encoding to read it in; null to work it out</param>
+    public LogFile(string path, TextEncoding? encoding = null)
     {
         Path = System.IO.Path.GetFullPath(path);
+        ChosenEncoding = encoding;
         _handle = Open(Path);
         Refresh();
     }
@@ -55,6 +95,25 @@ internal sealed unsafe class LogFile : IDisposable
     public string Path { get; }
 
     public TextEncoding Encoding { get; private set; }
+
+    /// <summary>
+    /// Gets the encoding chosen by hand, which is used whatever the file looks like; null when
+    /// it's worked out from the file.
+    /// </summary>
+    public TextEncoding? ChosenEncoding { get; private set; }
+
+    /// <summary>
+    /// Reads the file in a given encoding from now on, or goes back to working it out. Offsets
+    /// handed out before may not be line starts any more, or even whole characters.
+    /// </summary>
+    /// <param name="encoding">The encoding; null to work it out from the file</param>
+    public void ChooseEncoding(TextEncoding? encoding)
+    {
+        ChosenEncoding = encoding;
+        _encodingKnown = false;
+        _rawLength = -1;
+        Refresh();
+    }
 
     /// <summary>
     /// Gets whether the path found no file at the last check. What was last read stays on show.
@@ -352,6 +411,13 @@ internal sealed unsafe class LogFile : IDisposable
     /// <param name="raw">The file's size on disk</param>
     private void DetectEncoding(long raw)
     {
+        if (ChosenEncoding is { } chosen)
+        {
+            Encoding = chosen;
+            _encodingKnown = true;
+            return;
+        }
+
         Encoding = TextEncoding.Utf8;
         int read = RandomAccess.Read(_handle, _scan.AsSpan(0, (int)Math.Min(SniffSize, raw)), 0);
         var sample = _scan.AsSpan(0, read);
