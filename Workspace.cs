@@ -10,7 +10,7 @@ namespace Lostek;
 internal sealed unsafe class Workspace
 {
     public const int ViewBytes = 256 * 1024;
-    public const int MaxLineBytes = 16 * 1024;
+    public const int MaxLineBytes = LineDecoder.MaxLineBytes;
     public const int MaxLineChars = 4096;
 
     public Workspace()
@@ -38,6 +38,12 @@ internal sealed unsafe class Workspace
     /// selection finds where to draw.
     /// </summary>
     public int[] ColumnOf { get; } = new int[MaxLineBytes + 1];
+
+    /// <summary>
+    /// Gets or sets what the Find bar's looking for, so every tab can mark the matches it shows;
+    /// null while the bar's closed or empty.
+    /// </summary>
+    public Matcher? Matcher { get; set; }
 
     public uint Dpi { get; set; } = 96;
 

@@ -20,6 +20,9 @@ internal static unsafe class AppMenu
     private const uint BrowseSessionsId = 104;
     private const uint CopyId = 150;
     private const uint SelectAllId = 151;
+    private const uint FindId = 152;
+    private const uint FindNextId = 153;
+    private const uint FindPreviousId = 154;
 
     // The Open session submenu's entries, one per saved session, from here up.
     private const uint FirstSessionId = 1000;
@@ -68,6 +71,10 @@ internal static unsafe class AppMenu
 
         _editMenu = CreatePopupMenu();
         AddEditItems(_editMenu);
+        AppendMenuW(_editMenu, MF_SEPARATOR, 0, null);
+        Append(_editMenu, FindId, "&Find...\tCtrl+F");
+        Append(_editMenu, FindNextId, "Find &next\tF3");
+        Append(_editMenu, FindPreviousId, "Find &previous\tShift+F3");
 
         nint help = CreatePopupMenu();
         Append(help, CheckUpdatesId, "&Check for updates...");
@@ -121,6 +128,9 @@ internal static unsafe class AppMenu
             case BrowseSessionsId: MainWindow.BrowseSessions(); return true;
             case CopyId: MainWindow.Copy(); return true;
             case SelectAllId: MainWindow.SelectAll(); return true;
+            case FindId: FindBar.Open(); return true;
+            case FindNextId: FindBar.Find(forward: true); return true;
+            case FindPreviousId: FindBar.Find(forward: false); return true;
             case >= FirstSessionId when id - FirstSessionId < _sessions.Count:
                 MainWindow.LoadSession(_sessions[(int)(id - FirstSessionId)].Path);
                 return true;
@@ -207,8 +217,10 @@ internal static unsafe class AppMenu
 
     private static void EnableEditItems(nint menu)
     {
+        uint tabItems = MainWindow.HasTabs ? MF_ENABLED : MF_GRAYED;
         EnableMenuItem(menu, CopyId, MainWindow.HasSelection ? MF_ENABLED : MF_GRAYED);
-        EnableMenuItem(menu, SelectAllId, MainWindow.HasTabs ? MF_ENABLED : MF_GRAYED);
+        EnableMenuItem(menu, SelectAllId, tabItems);
+        foreach (uint id in (ReadOnlySpan<uint>)[FindId, FindNextId, FindPreviousId]) EnableMenuItem(menu, id, tabItems);
     }
 
     /// <summary>

@@ -31,6 +31,8 @@ internal static unsafe class Native
     public const uint WM_MOUSEMOVE = 0x0200;
     public const uint WM_MOUSELEAVE = 0x02A3;
     public const uint WM_LBUTTONUP = 0x0202, WM_LBUTTONDBLCLK = 0x0203, WM_CONTEXTMENU = 0x007B, WM_CAPTURECHANGED = 0x0215;
+    public const uint WM_CHAR = 0x0102, WM_SETFONT = 0x0030, EM_SETSEL = 0x00B1, EN_CHANGE = 0x0300, ES_AUTOHSCROLL = 0x0080;
+    public const int GWLP_WNDPROC = -4, SW_HIDE = 0, SW_SHOW = 5;
     public const uint CS_DBLCLKS = 0x0008, TPM_RIGHTBUTTON = 0x0002, GMEM_MOVEABLE = 0x0002, CF_UNICODETEXT = 13;
     public const uint TME_LEAVE = 0x2;
     public const int PS_SOLID = 0;
@@ -66,6 +68,7 @@ internal static unsafe class Native
     public const int VK_UP = 0x26, VK_DOWN = 0x28;
     public const int VK_TAB = 0x09, VK_SHIFT = 0x10;
     public const int VK_ESCAPE = 0x1B;
+    public const int VK_RETURN = 0x0D, VK_F3 = 0x72;
 
     // GDI
     public const uint ETO_OPAQUE = 0x2, ETO_CLIPPED = 0x4;
@@ -238,6 +241,12 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern int DrawTextW(nint hdc, char* text, int count, RECT* rect, uint format);
     [DllImport("user32", ExactSpelling = true)] public static extern int TrackMouseEvent(TRACKMOUSEEVENT* track);
     [DllImport("user32", ExactSpelling = true)] public static extern nint SetCapture(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint SetWindowLongPtrW(nint hwnd, int index, nint value);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint CallWindowProcW(nint proc, nint hwnd, uint msg, nint wParam, nint lParam);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint SendMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetWindowTextLengthW(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetWindowTextW(nint hwnd, char* text, int max);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint GetFocus();
     [DllImport("user32", ExactSpelling = true)] public static extern int ReleaseCapture();
     [DllImport("user32", ExactSpelling = true)] public static extern nint GetCapture();
     [DllImport("user32", ExactSpelling = true)] public static extern int KillTimer(nint hwnd, nuint id);

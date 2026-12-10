@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Unicode;
 using static Lostek.Native;
 
 namespace Lostek;
@@ -27,7 +25,8 @@ internal sealed unsafe class LogView : IDisposable
     private const uint DefaultBack = 0xFFFFFF;
     private const uint SelectedFore = 0xFFFFFF;
     private const uint SelectedBack = 0xD77800;
-    private const char ByteOrderMark = (char)0xFEFF;
+    private const uint MatchFore = 0x000000;
+    private const uint MatchBack = 0x50C8FF;
 
     private readonly Workspace _workspace;
     private readonly nint _hwnd;
@@ -386,6 +385,34 @@ internal sealed unsafe class LogView : IDisposable
     }
 
     /// <summary>
+    /// Gets the selection, start first, or null if nothing's selected.
+    /// </summary>
+    public (TextPos Start, TextPos End)? SelectionRange =>
+        _anchor is { } anchor && anchor != _caret ? (anchor < _caret ? (anchor, _caret) : (_caret, anchor)) : null;
+
+    /// <summary>
+    /// Gets the start of the top line on show, where a search starts when nothing's selected.
+    /// </summary>
+    public TextPos TopPosition => new(_top, 0);
+
+    /// <summary>
+    /// Scrolls a position into view if it isn't already, a third of the way down so there's
+    /// something to see before it, and stops following so it stays there.
+    /// </summary>
+    /// <param name="position">The position</param>
+    public void Reveal(TextPos position)
+    {
+        _follow = false;
+
+        // On show already, and not on the bottom row, which may be cut off.
+        bool onShow = position.Line >= _top && position.Line < _top + _visibleBytes
+            && _file.LinesForward(position.Line, 1) is long next && (next < 0 || next < _top + _visibleBytes);
+        if (!onShow) Position = (_file.LinesBack(position.Line, VisibleRows / 3), 0);
+
+        Changed();
+    }
+
+    /// <summary>
     /// Scrolls while a selection's being dragged past the top or bottom of the view.
     /// </summary>
     /// <param name="rows">How many rows, negative for up</param>
@@ -572,7 +599,10 @@ internal sealed unsafe class LogView : IDisposable
         return new string(Decode(bytes));
     }
 
-    private void Redraw()
+    /// <summary>
+    /// Asks for the view to be drawn again, if this tab's on show.
+    /// </summary>
+    public void Redraw()
     {
         if (IsActive) InvalidateRect(_hwnd, null, 0);
     }
@@ -621,12 +651,10 @@ internal sealed unsafe class LogView : IDisposable
                 {
                     var rect = new RECT { left = 0, top = y, right = _workspace.Width, bottom = y + lineHeight };
                     ExtTextOutW(dc, Margin, y + offset, ETO_OPAQUE | ETO_CLIPPED, &rect, chars + start, (uint)(end - start), null);
-                    if (selected is { } columns)
-                    {
-                        DrawSelected(dc, y, chars, start, end, end >= count, columns);
-                        SetTextColor(dc, fore);
-                        SetBkColor(dc, back);
-                    }
+                    if (_workspace.Matcher is { } matcher) DrawMatches(dc, y, chars, start, end, line, matcher);
+                    if (selected is { } columns) DrawSelected(dc, y, chars, start, end, end >= count, columns);
+                    SetTextColor(dc, fore);
+                    SetBkColor(dc, back);
 
                     y += lineHeight;
                 }
@@ -646,17 +674,41 @@ internal sealed unsafe class LogView : IDisposable
     /// </summary>
     private void DrawSelected(nint dc, int y, char* chars, int rowStart, int rowEnd, bool lastRow, (int From, int To, bool PastEnd) columns)
     {
-        int from = Math.Clamp(columns.From, rowStart, rowEnd);
-        int to = Math.Clamp(columns.To, rowStart, rowEnd);
         bool marker = columns.PastEnd && lastRow;
-        if (from >= to && !marker) return;
+        int extra = marker ? Math.Max(4, _workspace.AverageCharWidth / 2) : 0;
+        DrawSpan(dc, y, chars, rowStart, rowEnd, columns.From, columns.To, extra, SelectedFore, SelectedBack);
+    }
+
+    /// <summary>
+    /// Marks every match of the Find bar's search in one row of a line.
+    /// </summary>
+    /// <param name="line">The line's decoded text, matching the workspace's column map</param>
+    private void DrawMatches(nint dc, int y, char* chars, int rowStart, int rowEnd, ReadOnlySpan<char> line, Matcher matcher)
+    {
+        var columnOf = _workspace.ColumnOf;
+        int from = 0;
+        while (matcher.Next(line, from, out int start, out int length))
+        {
+            DrawSpan(dc, y, chars, rowStart, rowEnd, columnOf[start], columnOf[start + length], 0, MatchFore, MatchBack);
+            from = start + length;
+        }
+    }
+
+    /// <summary>
+    /// Redraws part of one row in other colours: whichever columns of <paramref name="from"/> to
+    /// <paramref name="to"/> fall within the row, plus <paramref name="extra"/> pixels after them.
+    /// </summary>
+    private void DrawSpan(nint dc, int y, char* chars, int rowStart, int rowEnd, int from, int to, int extra, uint fore, uint back)
+    {
+        from = Math.Clamp(from, rowStart, rowEnd);
+        to = Math.Clamp(to, rowStart, rowEnd);
+        if (from >= to && extra == 0) return;
 
         int left = Margin + TextWidth(dc, chars + rowStart, from - rowStart);
-        int right = Margin + TextWidth(dc, chars + rowStart, to - rowStart);
-        if (marker) right += Math.Max(4, _workspace.AverageCharWidth / 2);
+        int right = Margin + TextWidth(dc, chars + rowStart, to - rowStart) + extra;
 
-        SetTextColor(dc, SelectedFore);
-        SetBkColor(dc, SelectedBack);
+        SetTextColor(dc, fore);
+        SetBkColor(dc, back);
         var rect = new RECT { left = left, top = y, right = right, bottom = y + _workspace.LineHeight };
         ExtTextOutW(dc, left, y + _workspace.Settings.Values.TextOffset, ETO_OPAQUE | ETO_CLIPPED, &rect, chars + from, (uint)Math.Max(0, to - from), null);
     }
@@ -747,40 +799,10 @@ internal sealed unsafe class LogView : IDisposable
 
     /// <summary>
     /// Turns one line's bytes into text in the workspace's decode buffer, in the file's encoding.
-    /// UTF-8 lines that aren't valid UTF-8 are taken as Latin-1, which suits old ANSI logs better
-    /// than a row of replacement characters.
     /// </summary>
     /// <param name="bytes">The line's bytes, without its newline</param>
     /// <returns>The line's text, without a byte-order mark or carriage return</returns>
-    private ReadOnlySpan<char> Decode(ReadOnlySpan<byte> bytes)
-    {
-        var encoding = _file.Encoding;
-        if (bytes.Length > Workspace.MaxLineBytes)
-        {
-            // Cut on a character boundary so a long UTF-8 line doesn't stop being valid UTF-8.
-            int cut = Workspace.MaxLineBytes;
-            if (encoding == TextEncoding.Utf8)
-            {
-                while (cut > 0 && (bytes[cut] & 0xC0) == 0x80) cut--;
-            }
-
-            bytes = bytes[..cut];
-        }
-
-        var decoded = _workspace.Decoded;
-        int count = encoding switch
-        {
-            TextEncoding.Utf16LittleEndian => Encoding.Unicode.GetChars(bytes, decoded),
-            TextEncoding.Utf16BigEndian => Encoding.BigEndianUnicode.GetChars(bytes, decoded),
-            _ when Utf8.IsValid(bytes) => Encoding.UTF8.GetChars(bytes, decoded),
-            _ => Encoding.Latin1.GetChars(bytes, decoded),
-        };
-
-        var line = decoded.AsSpan(0, count);
-        if (line.Length > 0 && line[0] == ByteOrderMark) line = line[1..];
-        if (line.Length > 0 && line[^1] == '\r') line = line[..^1];
-        return line;
-    }
+    private ReadOnlySpan<char> Decode(ReadOnlySpan<byte> bytes) => LineDecoder.Decode(bytes, _file.Encoding, _workspace.Decoded);
 
     /// <summary>
     /// Copies a line into the workspace's expanded buffer ready to draw, with tabs turned into

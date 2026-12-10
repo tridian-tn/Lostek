@@ -52,14 +52,6 @@ internal static class ToolbarLayout
 /// </summary>
 internal sealed unsafe class Toolbar
 {
-    private const uint Back = 0xF9F9F9;
-    private const uint HoverBack = 0xE6E6E6;
-    private const uint Divider = 0xDDDDDD;
-    private const uint Text = 0x000000;
-    private const uint DisabledText = 0xA0A0A0;
-    private const uint BoxBorder = 0x808080;
-    private const uint Accent = 0x2B76E8;
-
     private static readonly (ToolCommand Command, string Label, bool Toggle)[] Buttons =
     [
         (ToolCommand.Open, "Open...", false),
@@ -117,7 +109,7 @@ internal sealed unsafe class Toolbar
         nint old = SelectObject(dc, _font);
         for (int i = 0; i < Buttons.Length; i++)
         {
-            widths[i] = TextWidth(dc, Buttons[i].Label) + Scale(Buttons[i].Toggle ? 36 : 20);
+            widths[i] = Chrome.TextWidth(dc, Buttons[i].Label) + Scale(Buttons[i].Toggle ? 36 : 20);
         }
 
         SelectObject(dc, old);
@@ -155,8 +147,8 @@ internal sealed unsafe class Toolbar
     {
         int width = Bounds.right - Bounds.left;
         int height = Bounds.bottom - Bounds.top;
-        Fill(dc, 0, 0, width, height, Back);
-        Fill(dc, 0, height - 1, width, height, Divider);
+        Chrome.Fill(dc, 0, 0, width, height, Chrome.BarBack);
+        Chrome.Fill(dc, 0, height - 1, width, height, Chrome.Divider);
 
         nint oldFont = SelectObject(dc, _font);
         SetBkMode(dc, TRANSPARENT);
@@ -171,67 +163,18 @@ internal sealed unsafe class Toolbar
 
     private void DrawButton(nint dc, TabBounds b, string label, bool toggle, ToolState state, bool hovered)
     {
-        if (hovered && state.Enabled) Fill(dc, b.Left, b.Top, b.Right, b.Bottom, HoverBack);
+        if (hovered && state.Enabled) Chrome.Fill(dc, b.Left, b.Top, b.Right, b.Bottom, Chrome.HoverBack);
 
         int left = b.Left + Scale(10);
         if (toggle)
         {
             int size = Scale(13);
             int top = (b.Top + b.Bottom - size) / 2;
-            DrawTickBox(dc, left, top, size, state);
+            Chrome.TickBox(dc, left, top, size, state.Checked, state.Enabled, _tickPen);
             left += size + Scale(6);
         }
 
-        SetTextColor(dc, state.Enabled ? Text : DisabledText);
-        var rect = new RECT { left = left, top = b.Top, right = b.Right, bottom = b.Bottom };
-        fixed (char* text = label)
-        {
-            DrawTextW(dc, text, label.Length, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        }
-    }
-
-    /// <summary>
-    /// Draws a tick box: an outline when clear, and filled with a white tick when ticked.
-    /// </summary>
-    private void DrawTickBox(nint dc, int left, int top, int size, ToolState state)
-    {
-        if (!state.Checked)
-        {
-            uint border = state.Enabled ? BoxBorder : DisabledText;
-            Fill(dc, left, top, left + size, top + 1, border);
-            Fill(dc, left, top + size - 1, left + size, top + size, border);
-            Fill(dc, left, top, left + 1, top + size, border);
-            Fill(dc, left + size - 1, top, left + size, top + size, border);
-            return;
-        }
-
-        Fill(dc, left, top, left + size, top + size, state.Enabled ? Accent : DisabledText);
-
-        POINT* tick = stackalloc POINT[3];
-        tick[0] = new POINT { x = left + size * 3 / 13, y = top + size * 7 / 13 };
-        tick[1] = new POINT { x = left + size * 5 / 13, y = top + size * 9 / 13 };
-        tick[2] = new POINT { x = left + size * 10 / 13, y = top + size * 4 / 13 };
-        nint oldPen = SelectObject(dc, _tickPen);
-        Polyline(dc, tick, 3);
-        SelectObject(dc, oldPen);
-    }
-
-    private static int TextWidth(nint dc, string text)
-    {
-        SIZE size;
-        fixed (char* p = text)
-        {
-            GetTextExtentPoint32W(dc, p, text.Length, &size);
-        }
-
-        return size.cx;
-    }
-
-    private static void Fill(nint dc, int left, int top, int right, int bottom, uint colour)
-    {
-        SetBkColor(dc, colour);
-        var rect = new RECT { left = left, top = top, right = right, bottom = bottom };
-        ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rect, null, 0, null);
+        Chrome.Label(dc, label, left, b.Top, b.Right, b.Bottom, state.Enabled ? Chrome.Text : Chrome.DisabledText);
     }
 
     private int Scale(int pixels) => (int)(pixels * _dpi / 96);

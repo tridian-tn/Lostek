@@ -117,6 +117,8 @@ internal static unsafe class MainWindow
         Workspace.CreateFont();
         Strip.SetDpi(Workspace.Dpi);
         Bar.SetDpi(Workspace.Dpi);
+        FindBar.Create(_frame, instance, Workspace, () => Active, Layout, () => SetFocus(_view));
+        FindBar.SetDpi(Workspace.Dpi);
         AppMenu.Add(_frame);
 
         _startedWithFiles = args.Length > 0;
@@ -336,6 +338,13 @@ internal static unsafe class MainWindow
                     return 0;
                 }
 
+                var findItem = FindBar.HitTest(LoWord(lParam), HiWord(lParam));
+                if (findItem != FindItem.None)
+                {
+                    FindBar.Click(findItem);
+                    return 0;
+                }
+
                 var (index, onClose) = Strip.HitTest(LoWord(lParam), HiWord(lParam));
                 if (index >= 0 && onClose) Close(index);
                 else if (index >= 0) Select(index);
@@ -351,10 +360,10 @@ internal static unsafe class MainWindow
             }
 
             case WM_MOUSEMOVE:
-                Hover(hwnd, Bar.HitTest(LoWord(lParam), HiWord(lParam)));
+                Hover(hwnd, Bar.HitTest(LoWord(lParam), HiWord(lParam)), FindBar.HitTest(LoWord(lParam), HiWord(lParam)));
                 return 0;
             case WM_MOUSELEAVE:
-                Hover(hwnd, -1);
+                Hover(hwnd, -1, FindItem.None);
                 return 0;
             case WM_TIMER:
                 Poll();
@@ -369,11 +378,21 @@ internal static unsafe class MainWindow
                 Workspace.Dpi = (uint)HiWord(wParam);
                 Strip.SetDpi(Workspace.Dpi);
                 Bar.SetDpi(Workspace.Dpi);
+                FindBar.SetDpi(Workspace.Dpi);
                 SettingsChanged();
+                return 0;
+            case WM_COMMAND when FindBar.IsTextChange(wParam, lParam):
+                FindBar.OnTextChanged();
                 return 0;
             case WM_COMMAND:
                 if (AppMenu.OnCommand(hwnd, (uint)LoWord(wParam))) return 0;
                 break;
+            case FindBar.WM_FIND_DONE:
+                FindBar.OnSearchDone(wParam);
+                return 0;
+            case FindBar.WM_FIND_PROGRESS:
+                FindBar.OnProgress(wParam, lParam);
+                return 0;
             case WM_INITMENUPOPUP:
                 AppMenu.OnInitMenuPopup(wParam);
                 return 0;
@@ -560,8 +579,11 @@ internal static unsafe class MainWindow
             case 'W' when control: CloseActive(); return true;
             case 'H' when control: EditRules(); return true;
             case 'C' when control: Copy(); return true;
+            case 'F' when control: FindBar.Open(); return true;
+            case VK_F3: FindBar.Find(forward: !shift); return true;
             case 'A' when control: SelectAll(); return true;
             case VK_ESCAPE when Active is { HasSelection: true } tab: tab.ClearSelection(); return true;
+            case VK_ESCAPE when FindBar.Visible: FindBar.Close(); return true;
             case VK_OEM_COMMA when control: EditSettings(); return true;
             case VK_TAB when control: Cycle(shift ? -1 : 1); return true;
             case VK_NEXT when control: Cycle(1); return true;
@@ -575,6 +597,7 @@ internal static unsafe class MainWindow
         if (_active >= 0 && _active < Tabs.Count) Tabs[_active].IsActive = false;
         _active = index;
         Tabs[index].Activate();
+        FindBar.TabChanged();
         UpdateTitle();
         InvalidateStrip();
         InvalidateToolbar();
@@ -801,15 +824,27 @@ internal static unsafe class MainWindow
     };
 
     /// <summary>
-    /// Highlights the toolbar button under the mouse, and asks to be told when the mouse leaves.
+    /// Highlights the toolbar or Find bar button under the mouse, and asks to be told when the
+    /// mouse leaves.
     /// </summary>
-    private static void Hover(nint hwnd, int button)
+    private static void Hover(nint hwnd, int button, FindItem findItem)
     {
-        if (button == Bar.Hovered) return;
+        if (button == Bar.Hovered && findItem == FindBar.Hovered) return;
 
-        Bar.Hovered = button;
-        InvalidateToolbar();
-        if (button < 0) return;
+        if (button != Bar.Hovered)
+        {
+            Bar.Hovered = button;
+            InvalidateToolbar();
+        }
+
+        if (findItem != FindBar.Hovered)
+        {
+            FindBar.Hovered = findItem;
+            var bounds = FindBar.Bounds;
+            InvalidateRect(_frame, &bounds, 0);
+        }
+
+        if (button < 0 && findItem == FindItem.None) return;
 
         var track = new TRACKMOUSEEVENT { cbSize = (uint)sizeof(TRACKMOUSEEVENT), dwFlags = TME_LEAVE, hwndTrack = hwnd };
         TrackMouseEvent(&track);
@@ -823,7 +858,10 @@ internal static unsafe class MainWindow
         RECT client;
         GetClientRect(_frame, &client);
         int top = Bar.Arrange(Workspace.Settings.Values.Toolbar, client.right);
-        Strip.Arrange(Tabs, Workspace.Settings.Values.Tabs, client.right, client.bottom, top);
+        int find = FindBar.Arrange(client.right, client.bottom);
+        Strip.Arrange(Tabs, Workspace.Settings.Values.Tabs, client.right, client.bottom - find, top);
+        var findBounds = FindBar.Bounds;
+        InvalidateRect(_frame, &findBounds, 0);
 
         var view = Strip.ViewBounds;
         MoveWindow(_view, view.left, view.top, Math.Max(0, view.right - view.left), Math.Max(0, view.bottom - view.top), 1);
@@ -849,6 +887,7 @@ internal static unsafe class MainWindow
         nint screen = BeginPaint(hwnd, &ps);
         PaintPart(screen, Bar.Bounds, dc => Bar.Draw(dc, ToolStateOf));
         PaintPart(screen, Strip.Bounds, dc => Strip.Draw(dc, Tabs, _active));
+        PaintPart(screen, FindBar.Bounds, FindBar.Draw);
         EndPaint(hwnd, &ps);
     }
 

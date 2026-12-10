@@ -1,0 +1,163 @@
+using System.Text.RegularExpressions;
+
+namespace Lostek;
+
+/// <summary>
+/// Finds what's being searched for within a line: plain text, or a regular expression.
+/// </summary>
+internal abstract class Matcher
+{
+    /// <summary>
+    /// How long a regex gets on one line before it's taken as not matching, so a pattern that
+    /// backtracks without end can't stall a search.
+    /// </summary>
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>
+    /// Makes a matcher for what's been typed.
+    /// </summary>
+    /// <param name="pattern">The text or regex to look for</param>
+    /// <param name="regex">Whether it's a regex</param>
+    /// <param name="matchCase">Whether case has to match</param>
+    /// <param name="error">Why a regex can't be used, in words; null otherwise</param>
+    /// <returns>The matcher, or null for an empty or broken pattern</returns>
+    public static Matcher? Create(string pattern, bool regex, bool matchCase, out string? error)
+    {
+        error = null;
+        if (pattern.Length == 0) return null;
+        if (!regex) return new TextMatcher(pattern, matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
+        var options = RegexOptions.CultureInvariant | (matchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
+        try
+        {
+            return new RegexMatcher(new Regex(pattern, options, RegexTimeout));
+        }
+        catch (RegexParseException e)
+        {
+            error = $"{Words(e.Error.ToString())} at character {e.Offset}";
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Finds the first match that starts at or after <paramref name="from"/>. Matches of nothing,
+    /// which a regex like ^ or a* can make, are skipped: there'd be nothing to select, and a next
+    /// match could never move past them.
+    /// </summary>
+    /// <param name="line">The line's text</param>
+    /// <param name="from">Where to start looking</param>
+    /// <param name="start">Where the match starts</param>
+    /// <param name="length">How long it is</param>
+    /// <returns>Whether there was one</returns>
+    public abstract bool Next(ReadOnlySpan<char> line, int from, out int start, out int length);
+
+    /// <summary>
+    /// Says whether a chunk of the file's raw bytes could hold a match, so a search can skip
+    /// decoding chunks that can't. It may say yes when there's none, but never no when there is one.
+    /// </summary>
+    /// <param name="bytes">Some whole lines of the file, as they are on disk</param>
+    /// <param name="encoding">The file's encoding</param>
+    /// <returns>False only if there's certainly no match in it</returns>
+    public virtual bool MightMatch(ReadOnlySpan<byte> bytes, TextEncoding encoding) => true;
+
+    /// <summary>
+    /// Finds the last match that starts before <paramref name="before"/>.
+    /// </summary>
+    /// <param name="line">The line's text</param>
+    /// <param name="before">Where the match has to start before</param>
+    /// <param name="start">Where the match starts</param>
+    /// <param name="length">How long it is</param>
+    /// <returns>Whether there was one</returns>
+    public bool Previous(ReadOnlySpan<char> line, int before, out int start, out int length)
+    {
+        start = length = 0;
+        bool found = false;
+        int from = 0;
+        while (from < before && Next(line, from, out int s, out int l) && s < before)
+        {
+            (start, length, found) = (s, l, true);
+            from = s + 1;
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Turns a regex error's name, such as UnterminatedBracket, into words.
+    /// </summary>
+    private static string Words(string name)
+    {
+        var words = new System.Text.StringBuilder();
+        foreach (char c in name)
+        {
+            if (char.IsUpper(c) && words.Length > 0) words.Append(' ').Append(char.ToLowerInvariant(c));
+            else words.Append(c);
+        }
+
+        return words.ToString();
+    }
+
+    private sealed class TextMatcher(string text, StringComparison comparison) : Matcher
+    {
+        // The text as bytes, when it's plain ASCII: in a UTF-8 or ANSI file those are the bytes
+        // it's stored as, so a raw byte search can rule a chunk out without decoding it.
+        private readonly byte[]? _ascii = System.Text.Ascii.IsValid(text) ? System.Text.Encoding.ASCII.GetBytes(text) : null;
+
+        public override bool MightMatch(ReadOnlySpan<byte> bytes, TextEncoding encoding)
+        {
+            if (_ascii is null || encoding != TextEncoding.Utf8) return true;
+            if (comparison == StringComparison.Ordinal) return bytes.IndexOf(_ascii) >= 0;
+
+            // Ignoring case: find each place the first letter appears, in either case, and compare from there.
+            byte first = _ascii[0];
+            byte lower = (byte)char.ToLowerInvariant((char)first), upper = (byte)char.ToUpperInvariant((char)first);
+            int at = 0;
+            while (at <= bytes.Length - _ascii.Length)
+            {
+                int found = bytes[at..].IndexOfAny(lower, upper);
+                if (found < 0) return false;
+
+                at += found;
+                if (at + _ascii.Length <= bytes.Length && System.Text.Ascii.EqualsIgnoreCase(bytes.Slice(at, _ascii.Length), _ascii)) return true;
+                at++;
+            }
+
+            return false;
+        }
+
+        public override bool Next(ReadOnlySpan<char> line, int from, out int start, out int length)
+        {
+            length = text.Length;
+            start = from > line.Length ? -1 : line[from..].IndexOf(text, comparison);
+            if (start < 0) return false;
+
+            start += from;
+            return true;
+        }
+    }
+
+    private sealed class RegexMatcher(Regex regex) : Matcher
+    {
+        public override bool Next(ReadOnlySpan<char> line, int from, out int start, out int length)
+        {
+            start = length = 0;
+            if (from > line.Length) return false;
+
+            try
+            {
+                foreach (var match in regex.EnumerateMatches(line, from))
+                {
+                    if (match.Length == 0) continue;
+                    (start, length) = (match.Index, match.Length);
+                    return true;
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // Taken as no match on this line; the search carries on with the next.
+            }
+
+            return false;
+        }
+    }
+}
