@@ -28,6 +28,10 @@ internal static unsafe class Native
     public const uint WM_SETFOCUS = 0x0007;
     public const uint WM_LBUTTONDOWN = 0x0201;
     public const uint WM_MBUTTONUP = 0x0208;
+    public const uint WM_MOUSEMOVE = 0x0200;
+    public const uint WM_MOUSELEAVE = 0x02A3;
+    public const uint TME_LEAVE = 0x2;
+    public const int PS_SOLID = 0;
     public const uint WM_PAINT = 0x000F;
     public const uint WM_ERASEBKGND = 0x0014;
     public const uint WM_KEYDOWN = 0x0100;
@@ -98,6 +102,15 @@ internal static unsafe class Native
 
     [StructLayout(LayoutKind.Sequential)]
     public struct SIZE { public int cx, cy; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TRACKMOUSEEVENT
+    {
+        public uint cbSize;
+        public uint dwFlags;
+        public nint hwndTrack;
+        public uint dwHoverTime;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MSG
@@ -220,6 +233,7 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern nint SetFocus(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] public static extern uint GetSysColor(int index);
     [DllImport("user32", ExactSpelling = true)] public static extern int DrawTextW(nint hdc, char* text, int count, RECT* rect, uint format);
+    [DllImport("user32", ExactSpelling = true)] public static extern int TrackMouseEvent(TRACKMOUSEEVENT* track);
     [DllImport("user32", ExactSpelling = true)] public static extern int AppendMenuW(nint menu, uint flags, nuint id, char* text);
     [DllImport("user32", ExactSpelling = true)] public static extern int PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
 
@@ -241,6 +255,8 @@ internal static unsafe class Native
     [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreateSolidBrush(uint color);
     [DllImport("gdi32", ExactSpelling = true)] public static extern nint GetStockObject(int index);
     [DllImport("gdi32", ExactSpelling = true)] public static extern int SetBkMode(nint hdc, int mode);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreatePen(int style, int width, uint color);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int Polyline(nint hdc, POINT* points, int count);
 
     // shell32 / comdlg32 / kernel32
     [DllImport("shell32", ExactSpelling = true)] public static extern uint DragQueryFileW(nint drop, uint index, char* file, uint size);

@@ -31,7 +31,7 @@ Neither needs .NET installed.
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-The menu bar has **File** (Open, Close tab, Open session, Save session as, Exit), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Exit), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
 ## Settings and highlight rules
 
@@ -50,9 +50,10 @@ tab-width = 4
 wrap = off
 tabs = top
 restore-session = on
+toolbar = on
 ```
 
-`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `wrap` is `on` or `off`; Alt+Z sets it for you. Wrapped lines break after the last space that fits, or at the window's edge when there isn't one. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other two files.
+`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `wrap` is `on` or `off`; Alt+Z sets it for you. Wrapped lines break after the last space that fits, or at the window's edge when there isn't one. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other two files. `toolbar` is `on` or `off`.
 
 ### Highlight rules
 

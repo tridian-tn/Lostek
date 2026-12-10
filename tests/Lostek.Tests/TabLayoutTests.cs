@@ -62,4 +62,12 @@ public class TabLayoutTests
         Assert.False(bounds.Contains(20, 15));
         Assert.False(bounds.Contains(15, 20));
     }
+
+    [Fact]
+    public void Toolbar_ButtonsLineUpWithAMarginAndGaps()
+    {
+        var buttons = ToolbarLayout.Arrange([60, 90, 50], 34, 4, 2);
+
+        Assert.Equal([new TabBounds(4, 4, 64, 30), new TabBounds(66, 4, 156, 30), new TabBounds(158, 4, 208, 30)], buttons);
+    }
 }

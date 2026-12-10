@@ -124,8 +124,10 @@ internal sealed unsafe class TabStrip
     /// <param name="position">Which side the strip's on</param>
     /// <param name="width">The window's client width</param>
     /// <param name="height">The window's client height</param>
-    public void Arrange(IReadOnlyList<LogView> tabs, TabPosition position, int width, int height)
+    /// <param name="top">Where the area for the strip and view starts, below the toolbar</param>
+    public void Arrange(IReadOnlyList<LogView> tabs, TabPosition position, int width, int height, int top)
     {
+        height = Math.Max(0, height - top);
         Position = position;
         bool across = position is TabPosition.Top or TabPosition.Bottom;
         var widths = new int[tabs.Count];
@@ -150,6 +152,9 @@ internal sealed unsafe class TabStrip
             TabPosition.Right => (new RECT { left = width - thickness, top = 0, right = width, bottom = height }, new RECT { left = 0, top = 0, right = width - thickness, bottom = height }),
             _ => (new RECT { left = 0, top = 0, right = width, bottom = thickness }, new RECT { left = 0, top = thickness, right = width, bottom = height }),
         };
+
+        Bounds = Below(Bounds, top);
+        ViewBounds = Below(ViewBounds, top);
     }
 
     /// <summary>
@@ -238,6 +243,8 @@ internal sealed unsafe class TabStrip
             DrawTextW(dc, cross, 1, &closeRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
     }
+
+    private static RECT Below(RECT rect, int top) => new() { left = rect.left, top = rect.top + top, right = rect.right, bottom = rect.bottom + top };
 
     private static string Label(LogView tab) => tab.IsMissing ? $"{tab.Name} (missing)" : tab.Name;
 

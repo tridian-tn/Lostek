@@ -23,11 +23,12 @@ public class SettingsTests
             wrap = On
             tabs = Left
             restore-session = off
+            toolbar = off
             """;
 
         var values = Settings.Parse(text, out int badLines);
 
-        Assert.Equal(new SettingsValues("Cascadia Mono", 11.5, -2, -1, 8, true, TabPosition.Left, false), values);
+        Assert.Equal(new SettingsValues("Cascadia Mono", 11.5, -2, -1, 8, true, TabPosition.Left, false, false), values);
         Assert.Equal(0, badLines);
     }
 
@@ -53,6 +54,7 @@ public class SettingsTests
     [InlineData("tabs = middle")]
     [InlineData("tabs = 2")]
     [InlineData("restore-session = maybe")]
+    [InlineData("toolbar = hidden")]
     [InlineData("colour = red")]
     [InlineData("tab-width 4")]
     public void Parse_UnreadableLines_AreCountedAndKeepTheDefault(string line)

@@ -19,6 +19,7 @@ internal static unsafe class MainWindow
     private static readonly Workspace Workspace = new();
     private static readonly List<LogView> Tabs = [];
     private static readonly TabStrip Strip = new();
+    private static readonly Toolbar Bar = new();
 
     private static nint _frame;
     private static nint _view;
@@ -98,6 +99,7 @@ internal static unsafe class MainWindow
         Workspace.Dpi = GetDpiForWindow(_frame);
         Workspace.CreateFont();
         Strip.SetDpi(Workspace.Dpi);
+        Bar.SetDpi(Workspace.Dpi);
         AppMenu.Add(_frame);
 
         _startedWithFiles = args.Length > 0;
@@ -281,16 +283,24 @@ internal static unsafe class MainWindow
                 Layout();
                 return 0;
             case WM_PAINT:
-                PaintStrip(hwnd);
+                PaintFrame(hwnd);
                 return 0;
             case WM_ERASEBKGND:
-                // The strip's painted in full, and the view covers the rest.
+                // The toolbar and strip are painted in full, and the view covers the rest.
                 return 1;
             case WM_SETFOCUS:
                 SetFocus(_view);
                 return 0;
             case WM_LBUTTONDOWN:
             {
+                int button = Bar.HitTest(LoWord(lParam), HiWord(lParam));
+                if (button >= 0)
+                {
+                    RunTool(Toolbar.CommandAt(button));
+                    SetFocus(_view);
+                    return 0;
+                }
+
                 var (index, onClose) = Strip.HitTest(LoWord(lParam), HiWord(lParam));
                 if (index >= 0 && onClose) Close(index);
                 else if (index >= 0) Select(index);
@@ -305,6 +315,12 @@ internal static unsafe class MainWindow
                 return 0;
             }
 
+            case WM_MOUSEMOVE:
+                Hover(hwnd, Bar.HitTest(LoWord(lParam), HiWord(lParam)));
+                return 0;
+            case WM_MOUSELEAVE:
+                Hover(hwnd, -1);
+                return 0;
             case WM_TIMER:
                 Poll();
                 return 0;
@@ -317,6 +333,7 @@ internal static unsafe class MainWindow
                     suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
                 Workspace.Dpi = (uint)HiWord(wParam);
                 Strip.SetDpi(Workspace.Dpi);
+                Bar.SetDpi(Workspace.Dpi);
                 SettingsChanged();
                 return 0;
             case WM_COMMAND:
@@ -406,6 +423,7 @@ internal static unsafe class MainWindow
         Tabs[index].Activate();
         UpdateTitle();
         InvalidateStrip();
+        InvalidateToolbar();
         SaveSession();
     }
 
@@ -592,21 +610,70 @@ internal static unsafe class MainWindow
     /// </summary>
     private static void OnTabChanged(LogView tab)
     {
-        if (tab.IsActive) UpdateTitle();
-        else InvalidateStrip();
+        if (!tab.IsActive)
+        {
+            InvalidateStrip();
+            return;
+        }
+
+        // The tab on show may have started or stopped following, which the toolbar shows.
+        UpdateTitle();
+        InvalidateToolbar();
     }
 
     /// <summary>
-    /// Places the strip and the view. The strip only shows while there's a tab to show.
+    /// Does what a toolbar button's for.
+    /// </summary>
+    private static void RunTool(ToolCommand command)
+    {
+        switch (command)
+        {
+            case ToolCommand.Open: ShowOpenDialog(); break;
+            case ToolCommand.Follow: ToggleFollow(); break;
+            case ToolCommand.Wrap: ToggleWrap(); break;
+            case ToolCommand.Highlighting: EditRules(); break;
+        }
+    }
+
+    /// <summary>
+    /// Says how each toolbar button should look: the toggles follow the tab on show and the
+    /// settings, so they change when the state does, however it was changed.
+    /// </summary>
+    private static ToolState ToolStateOf(ToolCommand command) => command switch
+    {
+        ToolCommand.Follow => new ToolState(Following, HasTabs),
+        ToolCommand.Wrap => new ToolState(Wrapping, true),
+        _ => new ToolState(false, true),
+    };
+
+    /// <summary>
+    /// Highlights the toolbar button under the mouse, and asks to be told when the mouse leaves.
+    /// </summary>
+    private static void Hover(nint hwnd, int button)
+    {
+        if (button == Bar.Hovered) return;
+
+        Bar.Hovered = button;
+        InvalidateToolbar();
+        if (button < 0) return;
+
+        var track = new TRACKMOUSEEVENT { cbSize = (uint)sizeof(TRACKMOUSEEVENT), dwFlags = TME_LEAVE, hwndTrack = hwnd };
+        TrackMouseEvent(&track);
+    }
+
+    /// <summary>
+    /// Places the toolbar, the strip and the view. The strip only shows while there's a tab to show.
     /// </summary>
     private static void Layout()
     {
         RECT client;
         GetClientRect(_frame, &client);
-        Strip.Arrange(Tabs, Workspace.Settings.Values.Tabs, client.right, client.bottom);
+        int top = Bar.Arrange(Workspace.Settings.Values.Toolbar, client.right);
+        Strip.Arrange(Tabs, Workspace.Settings.Values.Tabs, client.right, client.bottom, top);
 
         var view = Strip.ViewBounds;
         MoveWindow(_view, view.left, view.top, Math.Max(0, view.right - view.left), Math.Max(0, view.bottom - view.top), 1);
+        InvalidateToolbar();
         InvalidateStrip();
     }
 
@@ -616,27 +683,38 @@ internal static unsafe class MainWindow
         InvalidateRect(_frame, &bounds, 0);
     }
 
-    private static void PaintStrip(nint hwnd)
+    private static void InvalidateToolbar()
+    {
+        var bounds = Bar.Bounds;
+        InvalidateRect(_frame, &bounds, 0);
+    }
+
+    private static void PaintFrame(nint hwnd)
     {
         PAINTSTRUCT ps;
         nint screen = BeginPaint(hwnd, &ps);
+        PaintPart(screen, Bar.Bounds, dc => Bar.Draw(dc, ToolStateOf));
+        PaintPart(screen, Strip.Bounds, dc => Strip.Draw(dc, Tabs, _active));
+        EndPaint(hwnd, &ps);
+    }
 
-        var bounds = Strip.Bounds;
+    /// <summary>
+    /// Draws one part of the frame into a bitmap and copies it across in one go, so it doesn't flicker.
+    /// </summary>
+    private static void PaintPart(nint screen, RECT bounds, Action<nint> draw)
+    {
         int width = bounds.right - bounds.left;
         int height = bounds.bottom - bounds.top;
-        if (width > 0 && height > 0)
-        {
-            nint dc = CreateCompatibleDC(screen);
-            nint bitmap = CreateCompatibleBitmap(screen, width, height);
-            nint old = SelectObject(dc, bitmap);
-            Strip.Draw(dc, Tabs, _active);
-            BitBlt(screen, bounds.left, bounds.top, width, height, dc, 0, 0, SRCCOPY);
-            SelectObject(dc, old);
-            DeleteObject(bitmap);
-            DeleteDC(dc);
-        }
+        if (width <= 0 || height <= 0) return;
 
-        EndPaint(hwnd, &ps);
+        nint dc = CreateCompatibleDC(screen);
+        nint bitmap = CreateCompatibleBitmap(screen, width, height);
+        nint old = SelectObject(dc, bitmap);
+        draw(dc);
+        BitBlt(screen, bounds.left, bounds.top, width, height, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
     }
 
     private static void PaintView(nint hwnd)

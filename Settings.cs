@@ -13,9 +13,10 @@ namespace Lostek;
 /// <param name="Wrap">Whether long lines carry on onto the next row rather than being cut off</param>
 /// <param name="Tabs">Which side of the window the tabs go on</param>
 /// <param name="RestoreSession">Whether to reopen the last tabs at start, and keep them saved as they change</param>
-internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, bool Wrap, TabPosition Tabs, bool RestoreSession)
+/// <param name="Toolbar">Whether the toolbar's shown</param>
+internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, bool Wrap, TabPosition Tabs, bool RestoreSession, bool Toolbar)
 {
-    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, false, TabPosition.Top, true);
+    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, false, TabPosition.Top, true, true);
 }
 
 /// <summary>
@@ -59,6 +60,9 @@ internal sealed class Settings : ConfigFile
         # Whether to reopen the tabs that were open last time (on or off). Starting Lostek
         # with files to open skips this, and leaves the saved tabs as they were.
         restore-session = on
+
+        # Whether to show the toolbar (on or off).
+        toolbar = on
 
         """;
 
@@ -170,6 +174,7 @@ internal sealed class Settings : ConfigFile
         "wrap" when TrySwitch(value, out bool wrap) => values with { Wrap = wrap },
         "tabs" when TryPosition(value, out var position) => values with { Tabs = position },
         "restore-session" when TrySwitch(value, out bool restore) => values with { RestoreSession = restore },
+        "toolbar" when TrySwitch(value, out bool toolbar) => values with { Toolbar = toolbar },
         _ => null,
     };
 

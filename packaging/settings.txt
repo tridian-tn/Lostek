@@ -29,3 +29,6 @@ tabs = top
 # Whether to reopen the tabs that were open last time (on or off). Starting Lostek
 # with files to open skips this, and leaves the saved tabs as they were.
 restore-session = on
+
+# Whether to show the toolbar (on or off).
+toolbar = on
