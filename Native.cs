@@ -11,6 +11,7 @@ internal static unsafe class Native
     // Window styles and creation
     public const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
     public const uint WS_VSCROLL = 0x00200000;
+    public const uint WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000;
     public const uint WS_EX_ACCEPTFILES = 0x00000010;
     public const int CW_USEDEFAULT = unchecked((int)0x80000000);
     public const int SW_SHOWNORMAL = 1;
@@ -24,6 +25,9 @@ internal static unsafe class Native
     public const uint WM_CREATE = 0x0001;
     public const uint WM_DESTROY = 0x0002;
     public const uint WM_SIZE = 0x0005;
+    public const uint WM_SETFOCUS = 0x0007;
+    public const uint WM_LBUTTONDOWN = 0x0201;
+    public const uint WM_MBUTTONUP = 0x0208;
     public const uint WM_PAINT = 0x000F;
     public const uint WM_ERASEBKGND = 0x0014;
     public const uint WM_KEYDOWN = 0x0100;
@@ -41,6 +45,7 @@ internal static unsafe class Native
 
     // Menus
     public const uint MF_STRING = 0x0, MF_UNCHECKED = 0x0, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800;
+    public const uint MF_ENABLED = 0x0, MF_GRAYED = 0x1;
     public const int IDI_APPLICATION = 32512;
 
     // Scroll bar
@@ -53,16 +58,20 @@ internal static unsafe class Native
     public const int VK_CONTROL = 0x11;
     public const int VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_END = 0x23, VK_HOME = 0x24;
     public const int VK_UP = 0x26, VK_DOWN = 0x28;
+    public const int VK_TAB = 0x09, VK_SHIFT = 0x10;
 
     // GDI
     public const uint ETO_OPAQUE = 0x2, ETO_CLIPPED = 0x4;
+    public const uint DT_LEFT = 0x0, DT_CENTER = 0x1, DT_VCENTER = 0x4, DT_SINGLELINE = 0x20, DT_NOPREFIX = 0x800, DT_END_ELLIPSIS = 0x8000;
+    public const int TRANSPARENT = 1, NULL_PEN = 8, COLOR_BTNFACE = 15;
+    public const uint DEFAULT_PITCH = 0, FF_SWISS = 0x20;
     public const uint SRCCOPY = 0x00CC0020;
     public const uint DEFAULT_CHARSET = 1, CLEARTYPE_QUALITY = 5, FIXED_PITCH = 1, FF_MODERN = 0x30;
 
     // Dialogs
     public const uint MB_ICONERROR = 0x10, MB_ICONINFORMATION = 0x40, MB_YESNO = 0x4;
     public const int IDYES = 6;
-    public const uint OFN_NOCHANGEDIR = 0x8, OFN_PATHMUSTEXIST = 0x800, OFN_FILEMUSTEXIST = 0x1000, OFN_EXPLORER = 0x80000;
+    public const uint OFN_NOCHANGEDIR = 0x8, OFN_PATHMUSTEXIST = 0x800, OFN_FILEMUSTEXIST = 0x1000, OFN_EXPLORER = 0x80000, OFN_ALLOWMULTISELECT = 0x200;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct WNDCLASSEXW
@@ -204,6 +213,11 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern nint CreatePopupMenu();
     [DllImport("user32", ExactSpelling = true)] public static extern int SetMenu(nint hwnd, nint menu);
     [DllImport("user32", ExactSpelling = true)] public static extern uint CheckMenuItem(nint menu, uint id, uint check);
+    [DllImport("user32", ExactSpelling = true)] public static extern int EnableMenuItem(nint menu, uint id, uint enable);
+    [DllImport("user32", ExactSpelling = true)] public static extern int MoveWindow(nint hwnd, int x, int y, int width, int height, int repaint);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint SetFocus(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern uint GetSysColor(int index);
+    [DllImport("user32", ExactSpelling = true)] public static extern int DrawTextW(nint hdc, char* text, int count, RECT* rect, uint format);
     [DllImport("user32", ExactSpelling = true)] public static extern int AppendMenuW(nint menu, uint flags, nuint id, char* text);
     [DllImport("user32", ExactSpelling = true)] public static extern int PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
 
@@ -220,6 +234,11 @@ internal static unsafe class Native
     [DllImport("gdi32", ExactSpelling = true)] public static extern int ExtTextOutW(nint hdc, int x, int y, uint options, RECT* rect, char* text, uint count, int* dx);
     [DllImport("gdi32", ExactSpelling = true)] public static extern int GetTextMetricsW(nint hdc, TEXTMETRICW* tm);
     [DllImport("gdi32", ExactSpelling = true)] public static extern int GetTextExtentExPointW(nint hdc, char* text, int count, int maxExtent, int* fit, int* dx, SIZE* size);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int GetTextExtentPoint32W(nint hdc, char* text, int count, SIZE* size);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int Ellipse(nint hdc, int left, int top, int right, int bottom);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreateSolidBrush(uint color);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern nint GetStockObject(int index);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int SetBkMode(nint hdc, int mode);
 
     // shell32 / comdlg32 / kernel32
     [DllImport("shell32", ExactSpelling = true)] public static extern uint DragQueryFileW(nint drop, uint index, char* file, uint size);

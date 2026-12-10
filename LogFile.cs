@@ -57,6 +57,11 @@ internal sealed unsafe class LogFile : IDisposable
     public TextEncoding Encoding { get; private set; }
 
     /// <summary>
+    /// Gets whether the path found no file at the last check. What was last read stays on show.
+    /// </summary>
+    public bool IsMissing { get; private set; }
+
+    /// <summary>
     /// Gets the number of bytes in one character unit: 1 for UTF-8, 2 for UTF-16.
     /// </summary>
     public int UnitSize => Encoding == TextEncoding.Utf8 ? 1 : 2;
@@ -103,10 +108,12 @@ internal sealed unsafe class LogFile : IDisposable
         try
         {
             fresh = Open(Path);
+            IsMissing = false;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // Mid-rotation the path can briefly not exist; keep showing the old file until it's back.
+            IsMissing = e is FileNotFoundException or DirectoryNotFoundException;
             return false;
         }
 

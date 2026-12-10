@@ -11,9 +11,10 @@ namespace Lostek;
 /// <param name="TextOffset">Pixels the text is moved down within its line, which can be negative</param>
 /// <param name="TabWidth">The tab stop interval, in columns</param>
 /// <param name="Wrap">Whether long lines carry on onto the next row rather than being cut off</param>
-internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, bool Wrap)
+/// <param name="Tabs">Which side of the window the tabs go on</param>
+internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, bool Wrap, TabPosition Tabs)
 {
-    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, false);
+    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, false, TabPosition.Top);
 }
 
 /// <summary>
@@ -50,6 +51,9 @@ internal sealed class Settings : ConfigFile
         # Whether long lines wrap onto the next row (on or off). View > Wrap long lines
         # (Alt+Z) changes this for you.
         wrap = off
+
+        # Which side of the window the tabs go on: top, bottom, left or right.
+        tabs = top
 
         """;
 
@@ -159,8 +163,25 @@ internal sealed class Settings : ConfigFile
         "text-offset" when TryWhole(value, -10, 40, out int offset) => values with { TextOffset = offset },
         "tab-width" when TryWhole(value, 1, 16, out int width) => values with { TabWidth = width },
         "wrap" when TrySwitch(value, out bool wrap) => values with { Wrap = wrap },
+        "tabs" when TryPosition(value, out var position) => values with { Tabs = position },
         _ => null,
     };
+
+    private static bool TryPosition(string text, out TabPosition value)
+    {
+        // Names only: Enum.TryParse would also take "2", and the flags-style "top, left".
+        TabPosition? position = text.ToLowerInvariant() switch
+        {
+            "top" => TabPosition.Top,
+            "bottom" => TabPosition.Bottom,
+            "left" => TabPosition.Left,
+            "right" => TabPosition.Right,
+            _ => null,
+        };
+
+        value = position ?? TabPosition.Top;
+        return position is not null;
+    }
 
     private static bool TrySwitch(string text, out bool value)
     {

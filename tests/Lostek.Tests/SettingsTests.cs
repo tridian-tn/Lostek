@@ -21,11 +21,12 @@ public class SettingsTests
             text-offset = -1
             tab-width = 8
             wrap = On
+            tabs = Left
             """;
 
         var values = Settings.Parse(text, out int badLines);
 
-        Assert.Equal(new SettingsValues("Cascadia Mono", 11.5, -2, -1, 8, true), values);
+        Assert.Equal(new SettingsValues("Cascadia Mono", 11.5, -2, -1, 8, true, TabPosition.Left), values);
         Assert.Equal(0, badLines);
     }
 
@@ -48,6 +49,8 @@ public class SettingsTests
     [InlineData("tab-width = 0")]
     [InlineData("tab-width = 4.5")]
     [InlineData("wrap = sometimes")]
+    [InlineData("tabs = middle")]
+    [InlineData("tabs = 2")]
     [InlineData("colour = red")]
     [InlineData("tab-width 4")]
     public void Parse_UnreadableLines_AreCountedAndKeepTheDefault(string line)

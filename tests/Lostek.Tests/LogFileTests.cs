@@ -164,6 +164,22 @@ public sealed class LogFileTests : IDisposable
     }
 
     [Fact]
+    public void DeletedFile_IsMissingUntilItComesBack()
+    {
+        string path = Create(Text.UTF8.GetBytes("one\n"));
+        using var file = new LogFile(path);
+        Assert.False(file.IsMissing);
+
+        File.Delete(path);
+        file.ReopenIfReplaced();
+        Assert.True(file.IsMissing);
+
+        File.WriteAllBytes(path, Text.UTF8.GetBytes("two\n"));
+        file.ReopenIfReplaced();
+        Assert.False(file.IsMissing);
+    }
+
+    [Fact]
     public void IndexOfNewline_ReportsByteOffsets()
     {
         using var file = Open([0xFF, 0xFE, .. Text.Unicode.GetBytes("ab\nc")]);

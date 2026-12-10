@@ -1,0 +1,556 @@
+using System.Runtime.InteropServices;
+using static Lostek.Native;
+
+namespace Lostek;
+
+/// <summary>
+/// The main window and its tabs. It's two windows: the frame, which has the menu and draws the tab
+/// strip, and a child view window with the scroll bar, where the tab on show draws its text. That
+/// keeps the scroll bar beside the text rather than beside the tabs.
+/// </summary>
+internal static unsafe class MainWindow
+{
+    private const nuint PollTimerId = 1;
+    private const uint PollMilliseconds = 250;
+    private const int VK_OEM_COMMA = 0xBC;
+    private const uint HintFore = 0x808080;
+    private const uint ViewBack = 0xFFFFFF;
+
+    private static readonly Workspace Workspace = new();
+    private static readonly List<LogView> Tabs = [];
+    private static readonly TabStrip Strip = new();
+
+    private static nint _frame;
+    private static nint _view;
+    private static int _active = -1;
+    private static string? _title;
+
+    private static LogView? Active => _active >= 0 ? Tabs[_active] : null;
+
+    /// <summary>
+    /// Gets whether the tab on show is following its file's end, for the menu's tick.
+    /// </summary>
+    public static bool Following => Active?.Following ?? false;
+
+    public static bool Wrapping => Workspace.Settings.Values.Wrap;
+
+    public static bool HasTabs => Tabs.Count > 0;
+
+    /// <summary>
+    /// Creates the windows, opens any files named on the command line, and runs until the window closes.
+    /// </summary>
+    /// <param name="args">The command line: files to open, each in a tab</param>
+    /// <returns>The exit code</returns>
+    public static int Run(string[] args)
+    {
+        nint instance = GetModuleHandleW(null);
+
+        // The SDK embeds the ApplicationIcon under the same id Windows uses for its default
+        // application icon, so this finds ours.
+        nint icon = LoadIconW(instance, (char*)IDI_APPLICATION);
+        nint arrow = LoadCursorW(0, IDC_ARROW);
+
+        fixed (char* frameClass = "Lostek.Main")
+        fixed (char* viewClass = "Lostek.View")
+        fixed (char* title = "Lostek")
+        {
+            var frame = new WNDCLASSEXW
+            {
+                cbSize = (uint)sizeof(WNDCLASSEXW),
+                lpfnWndProc = &FrameProc,
+                hInstance = instance,
+                hIcon = icon,
+                hIconSm = icon,
+                hCursor = arrow,
+                lpszClassName = frameClass,
+            };
+            var view = new WNDCLASSEXW
+            {
+                cbSize = (uint)sizeof(WNDCLASSEXW),
+                lpfnWndProc = &ViewProc,
+                hInstance = instance,
+                hCursor = arrow,
+                lpszClassName = viewClass,
+            };
+            if (RegisterClassExW(&frame) == 0 || RegisterClassExW(&view) == 0) return 1;
+
+            _frame = CreateWindowExW(WS_EX_ACCEPTFILES, frameClass, title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, instance, null);
+            if (_frame == 0) return 1;
+
+            _view = CreateWindowExW(WS_EX_ACCEPTFILES, viewClass, null, WS_CHILD | WS_VISIBLE | WS_VSCROLL,
+                0, 0, 0, 0, _frame, 0, instance, null);
+            if (_view == 0) return 1;
+        }
+
+        Workspace.Dpi = GetDpiForWindow(_frame);
+        Workspace.CreateFont();
+        Strip.SetDpi(Workspace.Dpi);
+        AppMenu.Add(_frame);
+
+        Open(args);
+        Layout();
+        UpdateTitle();
+        ShowWindow(_frame, SW_SHOWDEFAULT);
+        SetFocus(_view);
+        SetTimer(_frame, PollTimerId, PollMilliseconds, 0);
+
+        MSG msg;
+        while (GetMessageW(&msg, 0, 0, 0) > 0)
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        return (int)msg.wParam;
+    }
+
+    /// <summary>
+    /// Opens files, each in a tab of its own, and shows the last. A file that's already open is
+    /// switched to rather than opened twice.
+    /// </summary>
+    /// <param name="paths">The files to open</param>
+    public static void Open(IEnumerable<string> paths)
+    {
+        int show = -1;
+        foreach (string path in paths)
+        {
+            string full;
+            try
+            {
+                full = Path.GetFullPath(path);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                ShowError($"Can't open {path}\n\n{e.Message}");
+                continue;
+            }
+
+            int existing = Tabs.FindIndex(tab => tab.Path.Equals(full, StringComparison.OrdinalIgnoreCase));
+            if (existing >= 0)
+            {
+                show = existing;
+                continue;
+            }
+
+            LogFile file;
+            try
+            {
+                file = new LogFile(full);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                ShowError($"Can't open {full}\n\n{e.Message}");
+                continue;
+            }
+
+            Tabs.Add(new LogView(Workspace, _view, file, OnTabChanged));
+            show = Tabs.Count - 1;
+        }
+
+        if (show < 0) return;
+        Layout();
+        Select(show);
+    }
+
+    public static void ShowOpenDialog()
+    {
+        // Room for a good many files picked at once: the dialog gives back the folder and then
+        // each name, null-separated.
+        const int size = 32 * 1024;
+        char[] buffer = new char[size];
+
+        fixed (char* path = buffer)
+        fixed (char* filter = "Log files (*.log;*.txt)\0*.log;*.txt\0All files (*.*)\0*.*\0\0")
+        {
+            var ofn = new OPENFILENAMEW
+            {
+                lStructSize = (uint)sizeof(OPENFILENAMEW),
+                hwndOwner = _frame,
+                lpstrFilter = filter,
+                lpstrFile = path,
+                nMaxFile = size,
+                Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+            };
+            if (GetOpenFileNameW(&ofn) == 0) return;
+        }
+
+        Open(OpenDialogPaths.Parse(buffer));
+    }
+
+    public static void CloseActive()
+    {
+        if (_active >= 0) Close(_active);
+    }
+
+    /// <summary>
+    /// Shows the next tab along, or the previous, wrapping round at the ends.
+    /// </summary>
+    /// <param name="step">1 for the next, -1 for the previous</param>
+    public static void Cycle(int step)
+    {
+        if (Tabs.Count > 1) Select((_active + step + Tabs.Count) % Tabs.Count);
+    }
+
+    public static void ToggleFollow() => Active?.ToggleFollow();
+
+    public static void GoTop() => Active?.GoTop();
+
+    /// <summary>
+    /// Turns wrapping on or off for every tab, and saves the choice in the settings file.
+    /// </summary>
+    public static void ToggleWrap()
+    {
+        Workspace.Settings.SetWrap(!Wrapping);
+        SettingsChanged();
+    }
+
+    public static void EditRules() => Edit(Workspace.Rules);
+
+    public static void EditSettings() => Edit(Workspace.Settings);
+
+    [UnmanagedCallersOnly]
+    private static nint FrameProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        switch (msg)
+        {
+            case WM_SIZE:
+                Layout();
+                return 0;
+            case WM_PAINT:
+                PaintStrip(hwnd);
+                return 0;
+            case WM_ERASEBKGND:
+                // The strip's painted in full, and the view covers the rest.
+                return 1;
+            case WM_SETFOCUS:
+                SetFocus(_view);
+                return 0;
+            case WM_LBUTTONDOWN:
+            {
+                var (index, onClose) = Strip.HitTest(LoWord(lParam), HiWord(lParam));
+                if (index >= 0 && onClose) Close(index);
+                else if (index >= 0) Select(index);
+                SetFocus(_view);
+                return 0;
+            }
+
+            case WM_MBUTTONUP:
+            {
+                var (index, _) = Strip.HitTest(LoWord(lParam), HiWord(lParam));
+                if (index >= 0) Close(index);
+                return 0;
+            }
+
+            case WM_TIMER:
+                Poll();
+                return 0;
+            case WM_DROPFILES:
+                Open(DroppedPaths(wParam));
+                return 0;
+            case WM_DPICHANGED:
+                var suggested = (RECT*)lParam;
+                SetWindowPos(hwnd, 0, suggested->left, suggested->top, suggested->right - suggested->left,
+                    suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                Workspace.Dpi = (uint)HiWord(wParam);
+                Strip.SetDpi(Workspace.Dpi);
+                SettingsChanged();
+                return 0;
+            case WM_COMMAND:
+                if (AppMenu.OnCommand(hwnd, (uint)LoWord(wParam))) return 0;
+                break;
+            case WM_INITMENUPOPUP:
+                AppMenu.OnInitMenuPopup(wParam);
+                return 0;
+            case AppMenu.WM_UPDATE_CHECKED:
+                AppMenu.OnUpdateChecked(hwnd);
+                return 0;
+            case WM_DESTROY:
+                PostQuitMessage(0);
+                return 0;
+        }
+
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint ViewProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        switch (msg)
+        {
+            case WM_PAINT:
+                PaintView(hwnd);
+                return 0;
+            case WM_ERASEBKGND:
+                // Paint covers every pixel, so erasing first would only add flicker.
+                return 1;
+            case WM_SIZE:
+                Workspace.Width = LoWord(lParam);
+                Workspace.Height = HiWord(lParam);
+                Active?.Relayout();
+                return 0;
+            case WM_LBUTTONDOWN:
+                SetFocus(hwnd);
+                return 0;
+            case WM_VSCROLL:
+                Active?.OnScrollBar(LoWord(wParam));
+                return 0;
+            case WM_MOUSEWHEEL:
+                Active?.OnWheel((short)HiWord(wParam));
+                return 0;
+            case WM_KEYDOWN:
+                if (OnKey((int)wParam)) return 0;
+                break;
+            case WM_SYSKEYDOWN when wParam == 'Z':
+                ToggleWrap();
+                return 0;
+            case WM_SYSCHAR when wParam is 'z' or 'Z':
+                // Swallowed: left to the default handler, Alt+Z would beep for a menu with no Z.
+                return 0;
+            case WM_DROPFILES:
+                Open(DroppedPaths(wParam));
+                return 0;
+        }
+
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    /// <summary>
+    /// Handles the keys that belong to the window rather than to one tab, then hands the rest to
+    /// the tab on show.
+    /// </summary>
+    private static bool OnKey(int key)
+    {
+        bool control = GetKeyState(VK_CONTROL) < 0;
+        bool shift = GetKeyState(VK_SHIFT) < 0;
+        switch (key)
+        {
+            case 'O' when control: ShowOpenDialog(); return true;
+            case 'W' when control: CloseActive(); return true;
+            case 'H' when control: EditRules(); return true;
+            case VK_OEM_COMMA when control: EditSettings(); return true;
+            case VK_TAB when control: Cycle(shift ? -1 : 1); return true;
+            case VK_NEXT when control: Cycle(1); return true;
+            case VK_PRIOR when control: Cycle(-1); return true;
+            default: return Active?.OnKey(key) ?? false;
+        }
+    }
+
+    private static void Select(int index)
+    {
+        if (_active >= 0 && _active < Tabs.Count) Tabs[_active].IsActive = false;
+        _active = index;
+        Tabs[index].Activate();
+        UpdateTitle();
+        InvalidateStrip();
+    }
+
+    private static void Close(int index)
+    {
+        Tabs[index].Dispose();
+        Tabs.RemoveAt(index);
+
+        if (Tabs.Count == 0)
+        {
+            _active = -1;
+            var none = new SCROLLINFO { cbSize = (uint)sizeof(SCROLLINFO), fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL };
+            SetScrollInfo(_view, SB_VERT, &none, 1);
+            Layout();
+            UpdateTitle();
+            InvalidateRect(_view, null, 0);
+            return;
+        }
+
+        if (index < _active) _active--;
+        else if (index == _active) _active = -1;
+
+        Layout();
+        Select(_active >= 0 ? _active : Math.Min(index, Tabs.Count - 1));
+    }
+
+    /// <summary>
+    /// Called on the timer: reloads edited config files, and polls every tab, not just the one on
+    /// show, so a background tab can say its file's changed.
+    /// </summary>
+    private static void Poll()
+    {
+        if (Workspace.Rules.ReloadIfChanged())
+        {
+            InvalidateRect(_view, null, 0);
+            UpdateTitle();
+        }
+
+        if (Workspace.Settings.ReloadIfChanged()) SettingsChanged();
+
+        // A tab whose file goes missing, or comes back, gets a longer or shorter label.
+        bool relabelled = false;
+        foreach (var tab in Tabs)
+        {
+            bool wasMissing = tab.IsMissing;
+            tab.Poll();
+            relabelled |= tab.IsMissing != wasMissing;
+        }
+
+        if (relabelled) Layout();
+    }
+
+    /// <summary>
+    /// Takes in new settings: a new font, rows of a new shape in every tab, and perhaps the tabs on
+    /// another side.
+    /// </summary>
+    private static void SettingsChanged()
+    {
+        Workspace.CreateFont();
+        Layout();
+        foreach (var tab in Tabs) tab.Relayout();
+        UpdateTitle();
+        InvalidateRect(_view, null, 0);
+    }
+
+    /// <summary>
+    /// Called by a tab when something about it has changed.
+    /// </summary>
+    private static void OnTabChanged(LogView tab)
+    {
+        if (tab.IsActive) UpdateTitle();
+        else InvalidateStrip();
+    }
+
+    /// <summary>
+    /// Places the strip and the view. The strip only shows while there's a tab to show.
+    /// </summary>
+    private static void Layout()
+    {
+        RECT client;
+        GetClientRect(_frame, &client);
+        Strip.Arrange(Tabs, Workspace.Settings.Values.Tabs, client.right, client.bottom);
+
+        var view = Strip.ViewBounds;
+        MoveWindow(_view, view.left, view.top, Math.Max(0, view.right - view.left), Math.Max(0, view.bottom - view.top), 1);
+        InvalidateStrip();
+    }
+
+    private static void InvalidateStrip()
+    {
+        var bounds = Strip.Bounds;
+        InvalidateRect(_frame, &bounds, 0);
+    }
+
+    private static void PaintStrip(nint hwnd)
+    {
+        PAINTSTRUCT ps;
+        nint screen = BeginPaint(hwnd, &ps);
+
+        var bounds = Strip.Bounds;
+        int width = bounds.right - bounds.left;
+        int height = bounds.bottom - bounds.top;
+        if (width > 0 && height > 0)
+        {
+            nint dc = CreateCompatibleDC(screen);
+            nint bitmap = CreateCompatibleBitmap(screen, width, height);
+            nint old = SelectObject(dc, bitmap);
+            Strip.Draw(dc, Tabs, _active);
+            BitBlt(screen, bounds.left, bounds.top, width, height, dc, 0, 0, SRCCOPY);
+            SelectObject(dc, old);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+        }
+
+        EndPaint(hwnd, &ps);
+    }
+
+    private static void PaintView(nint hwnd)
+    {
+        PAINTSTRUCT ps;
+        nint screen = BeginPaint(hwnd, &ps);
+
+        // Draw into a bitmap and copy it across in one go, so a fast-moving log doesn't flicker.
+        int width = Math.Max(1, Workspace.Width);
+        int height = Math.Max(1, Workspace.Height);
+        nint dc = CreateCompatibleDC(screen);
+        nint bitmap = CreateCompatibleBitmap(screen, width, height);
+        nint oldBitmap = SelectObject(dc, bitmap);
+        nint oldFont = SelectObject(dc, Workspace.Font);
+
+        int y = Active?.Draw(dc) ?? DrawHint(dc);
+        if (y < height)
+        {
+            SetBkColor(dc, ViewBack);
+            var rest = new RECT { left = 0, top = y, right = width, bottom = height };
+            ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rest, null, 0, null);
+        }
+
+        BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, oldFont);
+        SelectObject(dc, oldBitmap);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        EndPaint(hwnd, &ps);
+
+        Active?.AfterPaint();
+    }
+
+    private static int DrawHint(nint dc)
+    {
+        SetTextColor(dc, HintFore);
+        SetBkColor(dc, ViewBack);
+        int lineHeight = Workspace.LineHeight;
+        var rect = new RECT { left = 0, top = 0, right = Workspace.Width, bottom = lineHeight };
+        fixed (char* text = "Drop log files here, or press Ctrl+O to open them.")
+        {
+            ExtTextOutW(dc, 4, Workspace.Settings.Values.TextOffset, ETO_OPAQUE | ETO_CLIPPED, &rect, text, 51, null);
+        }
+
+        return lineHeight;
+    }
+
+    private static void UpdateTitle()
+    {
+        string title = Active is { } active ? $"{active.Title()} - Lostek" : "Lostek";
+        if (Workspace.Problems() is { } problems) title = $"[{problems}] {title}";
+        if (title == _title) return;
+
+        _title = title;
+        fixed (char* text = title)
+        {
+            SetWindowTextW(_frame, text);
+        }
+    }
+
+    private static List<string> DroppedPaths(nint drop)
+    {
+        var paths = new List<string>();
+        uint count = DragQueryFileW(drop, uint.MaxValue, null, 0);
+        char* path = stackalloc char[1024];
+        for (uint i = 0; i < count; i++)
+        {
+            uint length = DragQueryFileW(drop, i, path, 1024);
+            if (length > 0) paths.Add(new string(path, 0, (int)length));
+        }
+
+        DragFinish(drop);
+        return paths;
+    }
+
+    /// <summary>
+    /// Opens a config file in whatever edits .txt files. There's no settings screen: saving the
+    /// file is enough, because the poll notices and reloads it.
+    /// </summary>
+    private static void Edit(ConfigFile config)
+    {
+        fixed (char* verb = "open")
+        fixed (char* file = config.Path)
+        {
+            ShellExecuteW(_frame, verb, file, null, null, SW_SHOWNORMAL);
+        }
+    }
+
+    private static void ShowError(string message)
+    {
+        fixed (char* text = message)
+        fixed (char* caption = "Lostek")
+        {
+            MessageBoxW(_frame, text, caption, MB_ICONERROR);
+        }
+    }
+}

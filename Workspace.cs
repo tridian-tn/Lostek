@@ -1,0 +1,92 @@
+using static Lostek.Native;
+
+namespace Lostek;
+
+/// <summary>
+/// What every tab shares: the settings and highlight rules, the font and its measurements, the size
+/// of the view, and the buffers a line is read and decoded into. Lostek draws one tab at a time on
+/// one thread, so one set of buffers serves them all, and a tab costs little more than its file.
+/// </summary>
+internal sealed unsafe class Workspace
+{
+    public const int ViewBytes = 256 * 1024;
+    public const int MaxLineBytes = 16 * 1024;
+    public const int MaxLineChars = 4096;
+
+    public Workspace()
+    {
+        Rules = new HighlightRules();
+        Settings = new Settings();
+    }
+
+    public HighlightRules Rules { get; }
+
+    public Settings Settings { get; }
+
+    /// <summary>
+    /// Gets the buffer a screenful of a file is read into, and a line measured from.
+    /// </summary>
+    public byte[] View { get; } = new byte[ViewBytes];
+
+    public char[] Decoded { get; } = new char[MaxLineBytes];
+
+    public char[] Expanded { get; } = new char[MaxLineChars];
+
+    public uint Dpi { get; set; } = 96;
+
+    public nint Font { get; private set; }
+
+    /// <summary>
+    /// Gets a device context with the font selected, kept for the life of the window so measuring a
+    /// row for wrapping costs no setup.
+    /// </summary>
+    public nint MeasureDc { get; private set; }
+
+    public int LineHeight { get; private set; } = 16;
+
+    public int AverageCharWidth { get; private set; } = 8;
+
+    public int Width { get; set; }
+
+    public int Height { get; set; }
+
+    public int VisibleRows => Math.Max(1, Height / LineHeight);
+
+    /// <summary>
+    /// Makes the font from the settings and works out the line height.
+    /// </summary>
+    public void CreateFont()
+    {
+        var settings = Settings.Values;
+        int height = -(int)Math.Round(settings.FontSize * Dpi / 72);
+        nint font;
+        fixed (char* face = settings.Font)
+        {
+            font = CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, face);
+        }
+
+        // The new font goes into the DC before the old one's deleted: a font that's selected
+        // somewhere can't be.
+        if (MeasureDc == 0) MeasureDc = CreateCompatibleDC(0);
+        SelectObject(MeasureDc, font);
+        if (Font != 0) DeleteObject(Font);
+        Font = font;
+
+        TEXTMETRICW tm;
+        GetTextMetricsW(MeasureDc, &tm);
+        LineHeight = Math.Max(1, tm.tmHeight + settings.LineSpacing);
+        AverageCharWidth = Math.Max(1, tm.tmAveCharWidth);
+    }
+
+    /// <summary>
+    /// Describes any lines in the config files that couldn't be read, for the title bar.
+    /// </summary>
+    /// <returns>The description, or null when there aren't any</returns>
+    public string? Problems() => (Rules.BadLines, Settings.BadLines) switch
+    {
+        (0, 0) => null,
+        (int rules, 0) => $"{rules} unreadable line(s) in highlight.txt",
+        (0, int settings) => $"{settings} unreadable line(s) in settings.txt",
+        (int rules, int settings) => $"unreadable lines: {rules} in highlight.txt, {settings} in settings.txt",
+    };
+}

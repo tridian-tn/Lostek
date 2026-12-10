@@ -15,28 +15,36 @@ internal static unsafe class AppMenu
 
     private const uint OpenId = 100;
     private const uint ExitId = 101;
+    private const uint CloseTabId = 102;
     private const uint FollowId = 200;
     private const uint GoTopId = 201;
     private const uint EditRulesId = 202;
     private const uint EditSettingsId = 203;
     private const uint WrapId = 204;
+    private const uint NextTabId = 205;
+    private const uint PreviousTabId = 206;
     private const uint CheckUpdatesId = 300;
     private const uint AboutId = 301;
 
+    private static nint _fileMenu;
     private static nint _viewMenu;
     private static UpdateResult? _result;
     private static int _checking;
 
     public static void Add(nint hwnd)
     {
-        nint file = CreatePopupMenu();
-        Append(file, OpenId, "&Open...\tCtrl+O");
-        AppendMenuW(file, MF_SEPARATOR, 0, null);
-        Append(file, ExitId, "E&xit\tAlt+F4");
+        _fileMenu = CreatePopupMenu();
+        Append(_fileMenu, OpenId, "&Open...\tCtrl+O");
+        Append(_fileMenu, CloseTabId, "&Close tab\tCtrl+W");
+        AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
+        Append(_fileMenu, ExitId, "E&xit\tAlt+F4");
 
         _viewMenu = CreatePopupMenu();
         Append(_viewMenu, FollowId, "&Follow tail\tEnd");
         Append(_viewMenu, GoTopId, "Go to &top\tHome");
+        AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
+        Append(_viewMenu, NextTabId, "&Next tab\tCtrl+Tab");
+        Append(_viewMenu, PreviousTabId, "&Previous tab\tCtrl+Shift+Tab");
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, WrapId, "&Wrap long lines\tAlt+Z");
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
@@ -49,7 +57,7 @@ internal static unsafe class AppMenu
         Append(help, AboutId, "&About Lostek");
 
         nint bar = CreateMenu();
-        AppendPopup(bar, file, "&File");
+        AppendPopup(bar, _fileMenu, "&File");
         AppendPopup(bar, _viewMenu, "&View");
         AppendPopup(bar, help, "&Help");
         SetMenu(hwnd, bar);
@@ -60,13 +68,15 @@ internal static unsafe class AppMenu
     /// ticked only while they're on.
     /// </summary>
     /// <param name="menu">The menu about to open</param>
-    /// <param name="view">The view, for its state</param>
-    public static void OnInitMenuPopup(nint menu, LogView view)
+    public static void OnInitMenuPopup(nint menu)
     {
+        uint tabItems = MainWindow.HasTabs ? MF_ENABLED : MF_GRAYED;
+        if (menu == _fileMenu) EnableMenuItem(menu, CloseTabId, tabItems);
         if (menu != _viewMenu) return;
 
-        CheckMenuItem(menu, FollowId, view.Following ? MF_CHECKED : MF_UNCHECKED);
-        CheckMenuItem(menu, WrapId, view.IsWrapping ? MF_CHECKED : MF_UNCHECKED);
+        CheckMenuItem(menu, FollowId, MainWindow.Following ? MF_CHECKED : MF_UNCHECKED);
+        CheckMenuItem(menu, WrapId, MainWindow.Wrapping ? MF_CHECKED : MF_UNCHECKED);
+        foreach (uint id in (ReadOnlySpan<uint>)[FollowId, GoTopId, NextTabId, PreviousTabId]) EnableMenuItem(menu, id, tabItems);
     }
 
     /// <summary>
@@ -74,19 +84,21 @@ internal static unsafe class AppMenu
     /// </summary>
     /// <param name="hwnd">The main window</param>
     /// <param name="id">The chosen item's id</param>
-    /// <param name="view">The view the choice acts on</param>
     /// <returns>True if it was ours</returns>
-    public static bool OnCommand(nint hwnd, uint id, LogView view)
+    public static bool OnCommand(nint hwnd, uint id)
     {
         switch (id)
         {
-            case OpenId: view.ShowOpenDialog(); return true;
+            case OpenId: MainWindow.ShowOpenDialog(); return true;
+            case CloseTabId: MainWindow.CloseActive(); return true;
             case ExitId: PostMessageW(hwnd, WM_CLOSE, 0, 0); return true;
-            case FollowId: view.ToggleFollow(); return true;
-            case GoTopId: view.GoTop(); return true;
-            case WrapId: view.ToggleWrap(); return true;
-            case EditRulesId: view.EditRules(); return true;
-            case EditSettingsId: view.EditSettings(); return true;
+            case FollowId: MainWindow.ToggleFollow(); return true;
+            case GoTopId: MainWindow.GoTop(); return true;
+            case WrapId: MainWindow.ToggleWrap(); return true;
+            case NextTabId: MainWindow.Cycle(1); return true;
+            case PreviousTabId: MainWindow.Cycle(-1); return true;
+            case EditRulesId: MainWindow.EditRules(); return true;
+            case EditSettingsId: MainWindow.EditSettings(); return true;
             case CheckUpdatesId: StartUpdateCheck(hwnd); return true;
             case AboutId:
                 Show(hwnd, $"Lostek {UpdateResult.Tag(UpdateCheck.Running)}\n\nA small, fast log tailer for Windows.\n\nhttps://github.com/{UpdateCheck.Repository}", MB_ICONINFORMATION);
