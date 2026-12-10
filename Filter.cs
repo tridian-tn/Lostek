@@ -175,6 +175,28 @@ internal sealed class Filter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Copies a run of lines, counted from the first line the filter ever found, so it's the same
+    /// lines however many have been dropped since. Those dropped already, and the last line if it
+    /// has no newline yet, are left out.
+    /// </summary>
+    /// <param name="first">The first, counting from the first line ever found</param>
+    /// <param name="last">The last</param>
+    /// <returns>The lines that are still kept</returns>
+    public FilterHit[] Snapshot(long first, long last)
+    {
+        lock (_lock)
+        {
+            long from = Math.Max(first, _results.Dropped) - _results.Dropped;
+            long to = Math.Min(last, _results.Total - 1) - _results.Dropped;
+            if (to < from) return [];
+
+            var hits = new FilterHit[to - from + 1];
+            for (int i = 0; i < hits.Length; i++) hits[i] = _results[(int)from + i];
+            return hits;
+        }
+    }
+
     public void Dispose()
     {
         _stopped = true;

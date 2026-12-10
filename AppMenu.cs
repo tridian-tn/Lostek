@@ -18,6 +18,7 @@ internal static unsafe class AppMenu
     private const uint CloseTabId = 102;
     private const uint SaveSessionId = 103;
     private const uint BrowseSessionsId = 104;
+    private const uint ExportId = 105;
     private const uint CopyId = 150;
     private const uint SelectAllId = 151;
     private const uint FindId = 152;
@@ -63,6 +64,8 @@ internal static unsafe class AppMenu
         _sessionsMenu = CreatePopupMenu();
         AppendPopup(_fileMenu, _sessionsMenu, "Open &session");
         Append(_fileMenu, SaveSessionId, "Save session &as...");
+        AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
+        Append(_fileMenu, ExportId, "&Export filter results...");
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
         Append(_fileMenu, ExitId, "E&xit\tAlt+F4");
 
@@ -113,6 +116,7 @@ internal static unsafe class AppMenu
         {
             EnableMenuItem(menu, CloseTabId, tabItems);
             EnableMenuItem(menu, SaveSessionId, tabItems);
+            EnableMenuItem(menu, ExportId, FilterPane.CanExport ? MF_ENABLED : MF_GRAYED);
         }
 
         if (menu == _sessionsMenu) FillSessions();
@@ -140,6 +144,7 @@ internal static unsafe class AppMenu
             case CloseTabId: MainWindow.CloseActive(); return true;
             case SaveSessionId: MainWindow.SaveSessionAs(); return true;
             case BrowseSessionsId: MainWindow.BrowseSessions(); return true;
+            case ExportId: MainWindow.ExportFilterResults(); return true;
             case CopyId: MainWindow.Copy(); return true;
             case SelectAllId: MainWindow.SelectAll(); return true;
             case FindId: FindBar.Open(); return true;
@@ -220,12 +225,20 @@ internal static unsafe class AppMenu
     /// <summary>
     /// Makes the menu that right-clicking the text shows. The caller shows it and then destroys it.
     /// </summary>
+    /// <param name="export">Add Export filter results, for the filter pane's menu</param>
     /// <returns>The menu</returns>
-    public static nint CreateContextMenu()
+    public static nint CreateContextMenu(bool export = false)
     {
         nint menu = CreatePopupMenu();
         AddEditItems(menu);
         EnableEditItems(menu);
+        if (export)
+        {
+            AppendMenuW(menu, MF_SEPARATOR, 0, null);
+            Append(menu, ExportId, "&Export filter results...");
+            EnableMenuItem(menu, ExportId, FilterPane.CanExport ? MF_ENABLED : MF_GRAYED);
+        }
+
         return menu;
     }
 

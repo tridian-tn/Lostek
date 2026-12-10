@@ -364,7 +364,7 @@ internal static unsafe class FilterPane
             at = new POINT { x = (short)LoWord(lParam), y = (short)HiWord(lParam) };
         }
 
-        nint menu = AppMenu.CreateContextMenu();
+        nint menu = AppMenu.CreateContextMenu(export: true);
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, at.x, at.y, 0, _frame, null);
         DestroyMenu(menu);
     }
@@ -712,7 +712,27 @@ internal static unsafe class FilterPane
     public static string? SelectedText(int maxChars)
     {
         if (_filter is not { } filter || _active() is not { } tab || ChosenRange() is not { } range) return null;
-        return tab.LinesText(ChosenOffsets(filter, range.First - _state.Dropped, range.Last - _state.Dropped), maxChars);
+        return tab.LinesText(filter.Snapshot(range.First, range.Last).Select(hit => hit.Offset), maxChars);
+    }
+
+    /// <summary>
+    /// Gets whether there are lines to export.
+    /// </summary>
+    public static bool CanExport => Visible && _filter is not null && _matcher is not null && _state.Rows > 0;
+
+    /// <summary>
+    /// Gets the lines to export, as they are now: the chosen rows if a run of them is chosen, and
+    /// every row otherwise. A last line with no newline yet isn't among them.
+    /// </summary>
+    /// <returns>The lines, whether they're the chosen ones, what was looked for and whether it's the lines that don't match; null if there's nothing to export</returns>
+    public static (FilterHit[] Hits, bool Chosen, string Pattern, bool Exclude)? ExportRows()
+    {
+        if (!CanExport || _filter is not { } filter || _matcher is not { } matcher) return null;
+
+        var range = ChosenRange() is { } run && run.Last > run.First ? run : ((long First, long Last)?)null;
+        var hits = range is { } r ? filter.Snapshot(r.First, r.Last) : filter.Snapshot(0, long.MaxValue);
+        bool chosen = range is not null;
+        return hits.Length == 0 ? null : (hits, chosen, matcher.Pattern, _exclude);
     }
 
     /// <summary>
@@ -726,22 +746,6 @@ internal static unsafe class FilterPane
         long first = Math.Max(Math.Min(_anchor, _current), _state.Dropped);
         long last = Math.Min(Math.Max(_anchor, _current), _state.Dropped + _state.Rows - 1);
         return first <= last ? (first, last) : null;
-    }
-
-    /// <summary>
-    /// Lists where the chosen rows' lines start, reading them from the filter a batch at a time.
-    /// </summary>
-    private static IEnumerable<long> ChosenOffsets(Filter filter, long first, long last)
-    {
-        var batch = new FilterHit[1024];
-        for (long index = first; index <= last;)
-        {
-            int count = filter.CopyRows((int)index, batch.AsSpan(0, (int)Math.Min(batch.Length, last - index + 1)));
-            if (count == 0) yield break;
-
-            for (int i = 0; i < count; i++) yield return batch[i].Offset;
-            index += count;
-        }
     }
 
     private static int Scale(int pixels) => (int)(pixels * _dpi / 96);

@@ -335,6 +335,43 @@ internal static unsafe class MainWindow
 
     public static void EditSettings() => Edit(Workspace.Settings);
 
+    /// <summary>
+    /// Saves the filter pane's lines to a file, picked with the Save dialog: the chosen rows if a
+    /// run of them is chosen, and all of them otherwise. The dialog's file type says how: just the
+    /// lines, or a tab-separated table with each line's number and arrival time.
+    /// </summary>
+    public static void ExportFilterResults()
+    {
+        if (Active is not { } tab || FilterPane.ExportRows() is not { } rows) return;
+
+        string what = rows.Chosen ? $"the {rows.Hits.Length:N0} chosen lines" : $"all {rows.Hits.Length:N0} lines";
+        string suggested = Path.Combine(Path.GetDirectoryName(tab.Path) ?? "", FilterExport.SuggestedName(tab.Name, rows.Pattern, rows.Exclude) + ".log");
+        if (PickExportFile(suggested, $"Export {what}") is not { } pick) return;
+
+        // Creating the file empties it first, which would be the end of a log that's open here.
+        if (Tabs.Any(open => open.Path.Equals(Path.GetFullPath(pick.Path), StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowError($"{pick.Path} is open in Lostek. Export to another file, so it isn't overwritten.");
+            return;
+        }
+
+        nint cursor = SetCursor(LoadCursorW(0, IDC_WAIT));
+        try
+        {
+            // The table gets a byte-order mark, so a spreadsheet reads anything beyond ASCII properly.
+            using var writer = new StreamWriter(pick.Path, append: false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: pick.Table));
+            FilterExport.Write(writer, rows.Hits, tab.LineText, pick.Table);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShowError($"Can't export to {pick.Path}\n\n{ErrorText.Describe(e)}");
+        }
+        finally
+        {
+            SetCursor(cursor);
+        }
+    }
+
     public static IReadOnlyList<SavedSearch> SavedSearches => Workspace.Searches.Searches;
 
     /// <summary>
@@ -735,6 +772,42 @@ internal static unsafe class MainWindow
             int picked = save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
             if (picked == 0) return null;
             return new string(path);
+        }
+    }
+
+    /// <summary>
+    /// Asks where to export to, with the Save dialog.
+    /// </summary>
+    /// <param name="suggested">The full path to start with</param>
+    /// <param name="title">The dialog's title</param>
+    /// <returns>The file, and whether to write a table rather than just the lines; null if the dialog was cancelled</returns>
+    private static (string Path, bool Table)? PickExportFile(string suggested, string title)
+    {
+        const int size = 1024;
+        char[] buffer = new char[size];
+        suggested.AsSpan(0, Math.Min(suggested.Length, size - 1)).CopyTo(buffer);
+        fixed (char* path = buffer)
+        fixed (char* filter = "Lines as they are (*.log)\0*.log\0Line number, arrival time and line, tab-separated (*.tsv)\0*.tsv\0All files (*.*)\0*.*\0\0")
+        fixed (char* extension = "log")
+        fixed (char* caption = title)
+        {
+            var ofn = new OPENFILENAMEW
+            {
+                lStructSize = (uint)sizeof(OPENFILENAMEW),
+                hwndOwner = _frame,
+                lpstrFilter = filter,
+                nFilterIndex = 1,
+                lpstrFile = path,
+                nMaxFile = size,
+                lpstrDefExt = extension,
+                lpstrTitle = caption,
+                Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT,
+            };
+            if (GetSaveFileNameW(&ofn) == 0) return null;
+
+            string picked = new(path);
+            bool table = ofn.nFilterIndex == 2 || Path.GetExtension(picked).Equals(".tsv", StringComparison.OrdinalIgnoreCase);
+            return (picked, table);
         }
     }
 

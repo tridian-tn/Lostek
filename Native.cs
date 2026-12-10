@@ -21,6 +21,7 @@ internal static unsafe class Native
     public static readonly nint DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4;
     public static readonly char* IDC_ARROW = (char*)32512;
     public static readonly char* IDC_SIZENS = (char*)32645;
+    public static readonly char* IDC_WAIT = (char*)32514;
 
     // Messages
     public const uint WM_CREATE = 0x0001;

@@ -642,9 +642,11 @@ internal sealed unsafe class LogView : IDisposable
     }
 
     /// <summary>
-    /// Reads one line's text, decoded.
+    /// Reads one line's text, decoded, cut short past the longest the view shows.
     /// </summary>
-    private string LineText(long lineStart)
+    /// <param name="lineStart">The line's start</param>
+    /// <returns>The text, without its line ending; empty if it can't be read</returns>
+    public string LineText(long lineStart)
     {
         int read;
         try

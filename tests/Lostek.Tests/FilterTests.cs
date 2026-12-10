@@ -248,3 +248,58 @@ public sealed class FilterTests : IDisposable
         throw new TimeoutException($"The filter didn't get there: {filter.State()}");
     }
 }
+
+public class FilterExportTests
+{
+    private static readonly Dictionary<long, string> Lines = new() { [0] = "first\tline", [40] = "second", [90] = "" };
+
+    [Fact]
+    public void Write_JustTheLines_AsTheyAre()
+    {
+        var writer = new StringWriter();
+        int count = FilterExport.Write(writer, [new FilterHit(0, 0, 0), new FilterHit(40, 3, 0), new FilterHit(90, 7, 0)], offset => Lines[offset], table: false);
+
+        Assert.Equal(3, count);
+        Assert.Equal("first\tline\r\nsecond\r\n\r\n", writer.ToString());
+    }
+
+    [Fact]
+    public void Write_ATable_WithNumbersCountingFromOne_AndTimesOnlyForArrivals()
+    {
+        long arrived = new DateTime(2026, 12, 10, 17, 38, 33).Ticks;
+        var writer = new StringWriter();
+        FilterExport.Write(writer, [new FilterHit(0, 0, 0), new FilterHit(40, 3, arrived)], offset => Lines[offset], table: true);
+
+        Assert.Equal("Line\tArrived\tText\r\n1\t\tfirst\tline\r\n4\t2026-12-10 17:38:33\tsecond\r\n", writer.ToString());
+    }
+
+    [Theory]
+    [InlineData("app.log", "error", false, "app - error")]
+    [InlineData("app.log", "error", true, "app - not error")]
+    [InlineData("app.log", @"took \d+ ms|""slow""", false, "app - took _d+ ms__slow_")]
+    [InlineData("app.log", "a very long pattern that goes on and on and on past forty", false, "app - a very long pattern that goes on and on")]
+    public void SuggestedName_KeepsItToWhatAFileNameCanHold(string log, string pattern, bool exclude, string expected)
+    {
+        Assert.Equal(expected, FilterExport.SuggestedName(log, pattern, exclude));
+    }
+}
+
+public sealed class FilterSnapshotTests : IDisposable
+{
+    private readonly string _path = Path.GetTempFileName();
+
+    public void Dispose() => File.Delete(_path);
+
+    [Fact]
+    public void Snapshot_CountsFromTheFirstLineEverFound_AndLeavesOutDroppedOnes()
+    {
+        File.WriteAllText(_path, string.Concat(Enumerable.Range(0, 20).Select(i => $"error {i}\n")));
+        using var filter = new Filter(_path, Matcher.Create("error", false, false, out _)!, exclude: false, changed: () => { }, mostKept: 10);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!filter.State().CaughtUp && clock.ElapsedMilliseconds < 5_000) Thread.Sleep(20);
+
+        Assert.Equal([10L, 11L, 12L], filter.Snapshot(8, 12).Select(hit => hit.Line));
+        Assert.Equal(10, filter.Snapshot(0, long.MaxValue).Length);
+        Assert.Empty(filter.Snapshot(25, 30));
+    }
+}
