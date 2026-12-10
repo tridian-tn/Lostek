@@ -22,6 +22,7 @@ Neither needs .NET installed.
 - Every tab keeps watching its file. A background tab whose file changes gets an orange dot until you look at it, and one whose file has gone (deleted, or mid-rotation) says "(missing)"
 - Ctrl+Tab and Ctrl+Shift+Tab (or Ctrl+PgDn and Ctrl+PgUp) move between tabs; Ctrl+W, middle-click or the × closes one
 - The tabs you have open are saved as you go, and reopened next time. Starting Lostek with files to open is a one-off: it opens just those, and leaves the saved tabs alone
+- **File → Save session as** saves the open tabs as a named session, and **File → Open session** lists them to switch back to. They're text files in a `sessions` folder beside the settings; rename or delete them in the Save or Open dialog, or in Explorer
 - Up/Down, PgUp/PgDn, mouse wheel, Home/End
 - End (or scrolling to the bottom) follows the tail; scrolling up stops following
 - Alt+Z wraps long lines onto the next row, or stops wrapping them; the choice is saved
@@ -30,7 +31,7 @@ Neither needs .NET installed.
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-The menu bar has **File** (Open, Close tab, Exit), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The menu bar has **File** (Open, Close tab, Open session, Save session as, Exit), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
 ## Settings and highlight rules
 

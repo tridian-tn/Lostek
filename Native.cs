@@ -45,7 +45,7 @@ internal static unsafe class Native
 
     // Menus
     public const uint MF_STRING = 0x0, MF_UNCHECKED = 0x0, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800;
-    public const uint MF_ENABLED = 0x0, MF_GRAYED = 0x1;
+    public const uint MF_ENABLED = 0x0, MF_GRAYED = 0x1, MF_BYPOSITION = 0x400;
     public const int IDI_APPLICATION = 32512;
 
     // Scroll bar
@@ -71,7 +71,7 @@ internal static unsafe class Native
     // Dialogs
     public const uint MB_ICONERROR = 0x10, MB_ICONINFORMATION = 0x40, MB_YESNO = 0x4;
     public const int IDYES = 6;
-    public const uint OFN_NOCHANGEDIR = 0x8, OFN_PATHMUSTEXIST = 0x800, OFN_FILEMUSTEXIST = 0x1000, OFN_EXPLORER = 0x80000, OFN_ALLOWMULTISELECT = 0x200;
+    public const uint OFN_NOCHANGEDIR = 0x8, OFN_PATHMUSTEXIST = 0x800, OFN_FILEMUSTEXIST = 0x1000, OFN_EXPLORER = 0x80000, OFN_ALLOWMULTISELECT = 0x200, OFN_OVERWRITEPROMPT = 0x2;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct WNDCLASSEXW
@@ -214,6 +214,8 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern int SetMenu(nint hwnd, nint menu);
     [DllImport("user32", ExactSpelling = true)] public static extern uint CheckMenuItem(nint menu, uint id, uint check);
     [DllImport("user32", ExactSpelling = true)] public static extern int EnableMenuItem(nint menu, uint id, uint enable);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetMenuItemCount(nint menu);
+    [DllImport("user32", ExactSpelling = true)] public static extern int RemoveMenu(nint menu, uint position, uint flags);
     [DllImport("user32", ExactSpelling = true)] public static extern int MoveWindow(nint hwnd, int x, int y, int width, int height, int repaint);
     [DllImport("user32", ExactSpelling = true)] public static extern nint SetFocus(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] public static extern uint GetSysColor(int index);
@@ -245,6 +247,7 @@ internal static unsafe class Native
     [DllImport("shell32", ExactSpelling = true)] public static extern void DragFinish(nint drop);
     [DllImport("shell32", ExactSpelling = true)] public static extern nint ShellExecuteW(nint hwnd, char* verb, char* file, char* parameters, char* directory, int showCommand);
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetOpenFileNameW(OPENFILENAMEW* ofn);
+    [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetSaveFileNameW(OPENFILENAMEW* ofn);
     [DllImport("kernel32", ExactSpelling = true)] public static extern nint GetModuleHandleW(char* name);
     [DllImport("kernel32", ExactSpelling = true)] public static extern int GetFileInformationByHandle(nint file, BY_HANDLE_FILE_INFORMATION* info);
 

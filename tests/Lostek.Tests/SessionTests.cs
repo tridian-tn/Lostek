@@ -73,6 +73,65 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public void Save_Always_WritesEvenWhenUnchanged()
+    {
+        // A named session saved again on purpose may have been deleted in the meantime.
+        string path = Path.Combine(_folder, "work.txt");
+        var state = new SessionState([@"C:\a.log"], 0);
+        Session.Save(path, state);
+        File.Delete(path);
+
+        Session.Save(path, state, always: true);
+
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public void Load_OneFile_DoesntStopAnotherBeingSaved()
+    {
+        // Loading a named session mustn't make the automatic one look as if it's already saved.
+        string named = Path.Combine(_folder, "work.txt");
+        string automatic = Path.Combine(_folder, Session.FileName);
+        var state = new SessionState([@"C:\a.log"], 0);
+        Session.Save(named, state, always: true);
+        Session.Load(named);
+
+        Session.Save(automatic, state);
+
+        Assert.True(File.Exists(automatic));
+    }
+
+    [Fact]
+    public void Save_ReportsWhyItCouldntWrite()
+    {
+        string blocker = Path.Combine(_folder, "blocker");
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(blocker, "a file where a folder needs to be");
+
+        string? error = Session.Save(Path.Combine(blocker, "work.txt"), new SessionState([@"C:\a.log"], 0), always: true);
+
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public void Named_ListsTheTextFilesByName()
+    {
+        Directory.CreateDirectory(_folder);
+        foreach (string name in new[] { "web servers.txt", "Api.txt", "notes.md", "batch jobs.txt" }) File.WriteAllText(Path.Combine(_folder, name), "");
+
+        var sessions = Session.Named(_folder);
+
+        Assert.Equal(["Api", "batch jobs", "web servers"], sessions.Select(session => session.Name));
+        Assert.Equal(Path.Combine(_folder, "Api.txt"), sessions[0].Path);
+    }
+
+    [Fact]
+    public void Named_NoFolder_IsNone()
+    {
+        Assert.Empty(Session.Named(Path.Combine(_folder, "not-there")));
+    }
+
+    [Fact]
     public void Load_NoFile_IsEmpty()
     {
         Assert.Same(SessionState.Empty, Session.Load(Path.Combine(_folder, "nothing-here.txt")));

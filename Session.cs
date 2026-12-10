@@ -15,22 +15,54 @@ internal sealed record SessionState(IReadOnlyList<string> Paths, int Active)
 }
 
 /// <summary>
-/// Saves and loads the tabs that are open, so the next start picks up where the last left off.
+/// Saves and loads sets of tabs: the one kept up to date as the tabs change, so the next start
+/// picks up where the last left off, and named ones saved on purpose to come back to.
 /// </summary>
 /// <remarks>
-/// A plain text file like the settings, written by Lostek rather than edited by hand, but easy to
-/// read if you want to. Nothing here assumes the one file name, so named sessions can share it.
+/// Each is a plain text file like the settings, written by Lostek rather than edited by hand, but
+/// easy to read, share or tidy up.
 /// </remarks>
 internal static class Session
 {
     public const string FileName = "session.txt";
-
-    private static SessionState? _lastSaved;
+    public const string Extension = ".txt";
 
     /// <summary>
-    /// Gets the session file, beside the other config files.
+    /// What each file was last written with or read as, so an unchanged session isn't written
+    /// again. Kept per file, so loading a named session doesn't make the automatic one look saved.
+    /// </summary>
+    private static readonly Dictionary<string, SessionState> LastWritten = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gets the session file that's kept up to date, beside the other config files.
     /// </summary>
     public static string DefaultPath => Path.Combine(ConfigFile.Folder, FileName);
+
+    /// <summary>
+    /// Gets the folder named sessions are saved in, beside the other config files.
+    /// </summary>
+    public static string NamedFolder => Path.Combine(ConfigFile.Folder, "sessions");
+
+    /// <summary>
+    /// Lists the named sessions, by name.
+    /// </summary>
+    /// <param name="folder">The folder they're in</param>
+    /// <returns>Each one's name and file, in name order; none if the folder isn't there</returns>
+    public static List<(string Name, string Path)> Named(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder)) return [];
+            return Directory.EnumerateFiles(folder, "*" + Extension)
+                .Select(path => (Name: Path.GetFileNameWithoutExtension(path), Path: path))
+                .OrderBy(session => session.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>
     /// Writes a session out as text.
@@ -40,8 +72,7 @@ internal static class Session
     public static string Format(SessionState state)
     {
         var text = new System.Text.StringBuilder();
-        text.Append("# Lostek session: the tabs that were open, in order, and which was on show.\r\n");
-        text.Append("# Written by Lostek whenever the tabs change.\r\n\r\n");
+        text.Append("# Lostek session: a set of tabs, in order, and which was on show.\r\n\r\n");
         foreach (string path in state.Paths) text.Append("tab = ").Append(path).Append("\r\n");
         if (state.Active >= 0) text.Append("active = ").Append(state.Active).Append("\r\n");
         return text.ToString();
@@ -76,7 +107,7 @@ internal static class Session
     }
 
     /// <summary>
-    /// Reads the saved session.
+    /// Reads a saved session.
     /// </summary>
     /// <param name="path">The session file</param>
     /// <returns>The session, or an empty one if there's no file or it can't be read</returns>
@@ -85,7 +116,7 @@ internal static class Session
         try
         {
             var state = File.Exists(path) ? Parse(File.ReadAllText(path)) : SessionState.Empty;
-            _lastSaved = state;
+            LastWritten[path] = state;
             return state;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -95,24 +126,27 @@ internal static class Session
     }
 
     /// <summary>
-    /// Saves the session, unless it's what was last saved or loaded: switching back and forth
-    /// between two tabs needn't touch the disk every time.
+    /// Saves a session, unless it's what that file was last written with or read as: switching back
+    /// and forth between two tabs needn't touch the disk every time.
     /// </summary>
     /// <param name="path">The session file</param>
     /// <param name="state">The session</param>
-    public static void Save(string path, SessionState state)
+    /// <param name="always">Write it even if it's unchanged, as when it's saved on purpose and may since have been deleted</param>
+    /// <returns>Why it couldn't be saved, or null if it was (or didn't need to be)</returns>
+    public static string? Save(string path, SessionState state, bool always = false)
     {
-        if (state.Equals(_lastSaved)) return;
+        if (!always && LastWritten.TryGetValue(path, out var last) && state.Equals(last)) return null;
 
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, Format(state));
-            _lastSaved = state;
+            LastWritten[path] = state;
+            return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Not being able to save the tabs isn't worth interrupting anyone over.
+            return ErrorText.Describe(e);
         }
     }
 }

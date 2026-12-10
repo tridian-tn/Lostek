@@ -16,6 +16,12 @@ internal static unsafe class AppMenu
     private const uint OpenId = 100;
     private const uint ExitId = 101;
     private const uint CloseTabId = 102;
+    private const uint SaveSessionId = 103;
+    private const uint BrowseSessionsId = 104;
+
+    // The Open session submenu's entries, one per saved session, from here up.
+    private const uint FirstSessionId = 1000;
+    private const int MostSessions = 100;
     private const uint FollowId = 200;
     private const uint GoTopId = 201;
     private const uint EditRulesId = 202;
@@ -27,6 +33,8 @@ internal static unsafe class AppMenu
     private const uint AboutId = 301;
 
     private static nint _fileMenu;
+    private static nint _sessionsMenu;
+    private static List<(string Name, string Path)> _sessions = [];
     private static nint _viewMenu;
     private static UpdateResult? _result;
     private static int _checking;
@@ -36,6 +44,10 @@ internal static unsafe class AppMenu
         _fileMenu = CreatePopupMenu();
         Append(_fileMenu, OpenId, "&Open...\tCtrl+O");
         Append(_fileMenu, CloseTabId, "&Close tab\tCtrl+W");
+        AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
+        _sessionsMenu = CreatePopupMenu();
+        AppendPopup(_fileMenu, _sessionsMenu, "Open &session");
+        Append(_fileMenu, SaveSessionId, "Save session &as...");
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
         Append(_fileMenu, ExitId, "E&xit\tAlt+F4");
 
@@ -71,7 +83,13 @@ internal static unsafe class AppMenu
     public static void OnInitMenuPopup(nint menu)
     {
         uint tabItems = MainWindow.HasTabs ? MF_ENABLED : MF_GRAYED;
-        if (menu == _fileMenu) EnableMenuItem(menu, CloseTabId, tabItems);
+        if (menu == _fileMenu)
+        {
+            EnableMenuItem(menu, CloseTabId, tabItems);
+            EnableMenuItem(menu, SaveSessionId, tabItems);
+        }
+
+        if (menu == _sessionsMenu) FillSessions();
         if (menu != _viewMenu) return;
 
         CheckMenuItem(menu, FollowId, MainWindow.Following ? MF_CHECKED : MF_UNCHECKED);
@@ -91,6 +109,11 @@ internal static unsafe class AppMenu
         {
             case OpenId: MainWindow.ShowOpenDialog(); return true;
             case CloseTabId: MainWindow.CloseActive(); return true;
+            case SaveSessionId: MainWindow.SaveSessionAs(); return true;
+            case BrowseSessionsId: MainWindow.BrowseSessions(); return true;
+            case >= FirstSessionId when id - FirstSessionId < _sessions.Count:
+                MainWindow.LoadSession(_sessions[(int)(id - FirstSessionId)].Path);
+                return true;
             case ExitId: PostMessageW(hwnd, WM_CLOSE, 0, 0); return true;
             case FollowId: MainWindow.ToggleFollow(); return true;
             case GoTopId: MainWindow.GoTop(); return true;
@@ -152,6 +175,33 @@ internal static unsafe class AppMenu
             Name = "Update check",
         };
         thread.Start();
+    }
+
+    /// <summary>
+    /// Lists the saved sessions in the Open session submenu, read afresh each time it opens so a
+    /// session saved, renamed or deleted since shows up as it is now.
+    /// </summary>
+    private static void FillSessions()
+    {
+        while (GetMenuItemCount(_sessionsMenu) > 0) RemoveMenu(_sessionsMenu, 0, MF_BYPOSITION);
+
+        _sessions = Session.Named(Session.NamedFolder).Take(MostSessions).ToList();
+        for (int i = 0; i < _sessions.Count; i++)
+        {
+            // An & in a name would otherwise underline the next letter rather than show.
+            Append(_sessionsMenu, FirstSessionId + (uint)i, _sessions[i].Name.Replace("&", "&&"));
+        }
+
+        if (_sessions.Count == 0)
+        {
+            fixed (char* text = "No saved sessions")
+            {
+                AppendMenuW(_sessionsMenu, MF_STRING | MF_GRAYED, 0, text);
+            }
+        }
+
+        AppendMenuW(_sessionsMenu, MF_SEPARATOR, 0, null);
+        Append(_sessionsMenu, BrowseSessionsId, "&Browse...");
     }
 
     private static void Append(nint menu, uint id, string text)
