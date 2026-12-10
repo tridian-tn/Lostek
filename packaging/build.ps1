@@ -104,13 +104,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
 $exe = Join-Path $publish 'Lostek.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw "Publish succeeded but $exe is not there." }
 
-# The portable zip: the exe, and the default highlight rules and settings beside it. Config files next
-# to the exe are the ones Lostek uses, so a portable copy keeps them with it rather than in %APPDATA%.
+# The portable zip: the exe, and the default highlight rules, settings and saved searches beside it.
+# Config files next to the exe are the ones Lostek uses, so a portable copy keeps them with it rather
+# than in %APPDATA%.
 $portable = Join-Path $artifacts 'portable'
 if (Test-Path -LiteralPath $portable) { Remove-Item -LiteralPath $portable -Recurse -Force }
 New-Item -ItemType Directory -Path $portable -Force | Out-Null
 Copy-Item -LiteralPath $exe -Destination $portable
-foreach ($config in 'highlight.txt', 'settings.txt') {
+foreach ($config in 'highlight.txt', 'settings.txt', 'searches.txt') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $config) -Destination $portable
 }
 

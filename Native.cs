@@ -36,7 +36,7 @@ internal static unsafe class Native
     public const int HTCLIENT = 1, MK_SHIFT = 0x0004;
     public const uint WM_CHAR = 0x0102, WM_SETFONT = 0x0030, EM_SETSEL = 0x00B1, EN_CHANGE = 0x0300, ES_AUTOHSCROLL = 0x0080;
     public const int GWLP_WNDPROC = -4, SW_HIDE = 0, SW_SHOW = 5;
-    public const uint CS_DBLCLKS = 0x0008, TPM_RIGHTBUTTON = 0x0002, GMEM_MOVEABLE = 0x0002, CF_UNICODETEXT = 13;
+    public const uint CS_DBLCLKS = 0x0008, TPM_RIGHTBUTTON = 0x0002, TPM_BOTTOMALIGN = 0x0020, GMEM_MOVEABLE = 0x0002, CF_UNICODETEXT = 13;
     public const uint TME_LEAVE = 0x2;
     public const int PS_SOLID = 0;
     public const uint WM_PAINT = 0x000F;

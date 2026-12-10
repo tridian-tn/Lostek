@@ -102,6 +102,9 @@ public class SelectionTests
 /// <summary>
 /// What a copy gathers from the file, through a real tab with its settings kept in a temporary folder.
 /// </summary>
+// Both classes that point the config folder elsewhere are in this collection, so they never run
+// at the same time and write into each other's folders.
+[Collection("Config folder")]
 public sealed class CopyTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "lostek-copy-" + Guid.NewGuid().ToString("N"));

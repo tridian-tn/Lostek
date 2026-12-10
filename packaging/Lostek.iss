@@ -77,7 +77,7 @@ Filename: "{app}\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait post
 
 [Code]
 
-{ Whether to delete the user's settings, highlight rules and saved tabs.
+{ Whether to delete the user's settings, highlight rules, saved searches and saved tabs.
 
   Asked when there's someone to ask. Running unattended it keeps them unless told otherwise with
   /REMOVEDATA=yes: keeping them is the recoverable half of the choice. }
@@ -109,7 +109,7 @@ begin
   end;
 
   Result := MsgBox(
-    'Remove your Lostek settings, highlight rules and saved tabs?' + #13#10#13#10 +
+    'Remove your Lostek settings, highlight rules, saved searches and saved tabs?' + #13#10#13#10 +
     ExpandConstant('{userappdata}\Lostek') + #13#10#13#10 +
     'Choose No to keep them, so reinstalling picks up where you left off.',
     mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;

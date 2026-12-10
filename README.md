@@ -34,11 +34,11 @@ Neither needs .NET installed.
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Exit), **Edit** (Copy, Select all, Find, Find next, Find previous), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Filter pane, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Exit), **Edit** (Copy, Select all, Find, Find next, Find previous, Saved searches), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Filter pane, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
-## Settings and highlight rules
+## Settings, highlight rules and saved searches
 
-Both are plain text files, `settings.txt` and `highlight.txt`. They live beside `Lostek.exe` if either file is there (a portable copy), and otherwise in `%APPDATA%\Lostek`, where they're created with the defaults on first run. A line that can't be read keeps its default, and the title bar says how many there are.
+All three are plain text files: `settings.txt`, `highlight.txt` and `searches.txt`. They live beside `Lostek.exe` if any of them is there (a portable copy), and otherwise in `%APPDATA%\Lostek`, where they're created with the defaults on first run. A line that can't be read keeps its default, and the title bar says how many there are.
 
 ### Settings
 
@@ -67,6 +67,18 @@ FFC8C8  -       error
 C02020  FFFFFF  fatal
 FFF0AA  -       warn
 ```
+
+### Saved searches
+
+One search per line: its options, then a name, a `|` and the text to look for. Without a name and a `|`, the text is its own name, so text with a `|` in it, like a regex with alternatives, needs a name. The options are `-` for none, or any of `case`, `regex` and `exclude` joined with `+`; `exclude` makes the filter pane list the lines that don't match.
+
+```
+regex    Errors | error|exception|fatal
+-        warn
+case+regex  Slow requests | took \d{4,} ms
+```
+
+Pick one with the Find bar's **Saved ▾** button or **Edit → Saved searches**, which tick the one you're on. **Save this search** there adds the Find bar's search, named after its text; rename it in the file.
 
 ## Build
 

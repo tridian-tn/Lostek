@@ -12,7 +12,7 @@ internal abstract class ConfigFile
     /// keeps all of them there, so an older portable copy that predates one of the files doesn't
     /// quietly start writing it to the user's profile.
     /// </summary>
-    private static readonly string[] FileNames = ["highlight.txt", "settings.txt"];
+    private static readonly string[] FileNames = ["highlight.txt", "settings.txt", "searches.txt"];
 
     private readonly string _defaultText;
     private DateTime _lastWrite;

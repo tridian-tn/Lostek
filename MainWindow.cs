@@ -335,6 +335,29 @@ internal static unsafe class MainWindow
 
     public static void EditSettings() => Edit(Workspace.Settings);
 
+    public static IReadOnlyList<SavedSearch> SavedSearches => Workspace.Searches.Searches;
+
+    /// <summary>
+    /// Reads the saved searches file again if it's been edited, so a menu of them is up to date
+    /// even between polls.
+    /// </summary>
+    public static void ReloadSearches()
+    {
+        if (Workspace.Searches.ReloadIfChanged()) UpdateTitle();
+    }
+
+    /// <summary>
+    /// Adds the Find bar's search to the saved searches, named after its text: the file's there
+    /// to rename it in.
+    /// </summary>
+    public static void SaveSearch()
+    {
+        if (FindBar.CurrentSearch is not { } search) return;
+        if (Workspace.Searches.Add(search) is { } error) ShowError($"Can't save the search to {Workspace.Searches.Path}\n\n{error}");
+    }
+
+    public static void EditSearches() => Edit(Workspace.Searches);
+
     [UnmanagedCallersOnly]
     private static nint FrameProc(nint hwnd, uint msg, nint wParam, nint lParam)
     {
@@ -782,6 +805,7 @@ internal static unsafe class MainWindow
         }
 
         if (Workspace.Settings.ReloadIfChanged()) SettingsChanged();
+        ReloadSearches();
 
         // A tab whose file goes missing, or comes back, gets a longer or shorter label.
         bool relabelled = false;

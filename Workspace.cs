@@ -17,11 +17,14 @@ internal sealed unsafe class Workspace
     {
         Rules = new HighlightRules();
         Settings = new Settings();
+        Searches = new SavedSearches();
     }
 
     public HighlightRules Rules { get; }
 
     public Settings Settings { get; }
+
+    public SavedSearches Searches { get; }
 
     /// <summary>
     /// Gets the buffer a screenful of a file is read into, and a line measured from.
@@ -95,11 +98,16 @@ internal sealed unsafe class Workspace
     /// Describes any lines in the config files that couldn't be read, for the title bar.
     /// </summary>
     /// <returns>The description, or null when there aren't any</returns>
-    public string? Problems() => (Rules.BadLines, Settings.BadLines) switch
+    public string? Problems()
     {
-        (0, 0) => null,
-        (int rules, 0) => $"{rules} unreadable line(s) in highlight.txt",
-        (0, int settings) => $"{settings} unreadable line(s) in settings.txt",
-        (int rules, int settings) => $"unreadable lines: {rules} in highlight.txt, {settings} in settings.txt",
-    };
+        var files = new (int Bad, string Name)[] { (Rules.BadLines, "highlight.txt"), (Settings.BadLines, "settings.txt"), (Searches.BadLines, "searches.txt") }
+            .Where(file => file.Bad > 0)
+            .ToList();
+        return files.Count switch
+        {
+            0 => null,
+            1 => $"{files[0].Bad} unreadable line(s) in {files[0].Name}",
+            _ => $"unreadable lines: {string.Join(", ", files.Select(file => $"{file.Bad} in {file.Name}"))}",
+        };
+    }
 }

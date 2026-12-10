@@ -9,6 +9,7 @@ namespace Lostek;
 internal enum FindItem
 {
     None,
+    Saved,
     MatchCase,
     Regex,
     Filter,
@@ -18,8 +19,8 @@ internal enum FindItem
 }
 
 /// <summary>
-/// The Find bar along the bottom of the window: a text box (Windows' own EDIT control), Match case,
-/// Regex and Filter toggles, Previous and Next, a status message and a close button, drawn by hand
+/// The Find bar along the bottom of the window: a text box (Windows' own EDIT control), a menu of
+/// saved searches, Match case, Regex and Filter toggles, Previous and Next, a status message and a close button, drawn by hand
 /// around the box like the toolbar.
 /// </summary>
 /// <remarks>
@@ -41,6 +42,7 @@ internal static unsafe class FindBar
     public const uint WM_FIND_PROGRESS = WM_APP + 3;
 
     private const int EditId = 600;
+    private const string SavedLabel = "Saved ▾";
     private const uint ErrorText = 0x2020C0;
     private const uint StatusText = 0x606060;
     private const uint ProgressMilliseconds = 200;
@@ -147,7 +149,7 @@ internal static unsafe class FindBar
         nint old = SelectObject(dc, _font);
         var items = new List<(FindItem, TabBounds)>();
         int x = _box.Right + Scale(8);
-        foreach (var (item, label, toggle) in new[] { (FindItem.MatchCase, "Match case", true), (FindItem.Regex, "Regex", true), (FindItem.Filter, "Filter", true), (FindItem.Previous, "Previous", false), (FindItem.Next, "Next", false) })
+        foreach (var (item, label, toggle) in new[] { (FindItem.Saved, SavedLabel, false), (FindItem.MatchCase, "Match case", true), (FindItem.Regex, "Regex", true), (FindItem.Filter, "Filter", true), (FindItem.Previous, "Previous", false), (FindItem.Next, "Next", false) })
         {
             int w = Chrome.TextWidth(dc, label) + Scale(toggle ? 36 : 20);
             items.Add((item, new TabBounds(x, Scale(4), x + w, height - Scale(4))));
@@ -212,6 +214,9 @@ internal static unsafe class FindBar
                     Chrome.TickBox(dc, b.Left + Scale(10), (b.Top + b.Bottom - size) / 2, size, ticked, true, _tickPen);
                     Chrome.Label(dc, label, b.Left + Scale(29), b.Top, b.Right, b.Bottom, Chrome.Text);
                     break;
+                case FindItem.Saved:
+                    Chrome.Label(dc, SavedLabel, b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
+                    break;
                 case FindItem.Previous or FindItem.Next:
                     Chrome.Label(dc, item == FindItem.Previous ? "Previous" : "Next", b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
                     statusLeft = b.Right;
@@ -239,6 +244,7 @@ internal static unsafe class FindBar
                 _regex = !_regex;
                 OnTextChanged();
                 break;
+            case FindItem.Saved: ShowSavedSearches(); break;
             case FindItem.Filter: MainWindow.ToggleFilter(); break;
             case FindItem.Previous: Find(forward: false); break;
             case FindItem.Next: Find(forward: true); break;
@@ -246,6 +252,56 @@ internal static unsafe class FindBar
         }
 
         if (item != FindItem.Close && Visible) SetFocus(_edit);
+    }
+
+    /// <summary>
+    /// Gets what the bar's searching for, with the filter pane's Exclude, as a search to save;
+    /// null while the bar's closed or its box is empty.
+    /// </summary>
+    public static SavedSearch? CurrentSearch
+    {
+        get
+        {
+            string text = Visible ? GetText() : "";
+            return text.Length == 0 ? null : new SavedSearch(text, text, _matchCase, _regex, FilterPane.Exclude);
+        }
+    }
+
+    /// <summary>
+    /// Searches for a saved search: its text and options in the bar, opening it if need be, and
+    /// its Exclude in the filter pane.
+    /// </summary>
+    /// <param name="search">The search</param>
+    public static void Use(SavedSearch search)
+    {
+        _matchCase = search.MatchCase;
+        _regex = search.Regex;
+        FilterPane.Exclude = search.Exclude;
+        if (!Visible) Open();
+
+        // Changing the text searches again by itself; setting the same text may not.
+        bool same = GetText() == search.Pattern;
+        SetText(search.Pattern);
+        if (same) OnTextChanged();
+
+        SetFocus(_edit);
+        SendMessageW(_edit, EM_SETSEL, 0, -1);
+    }
+
+    /// <summary>
+    /// Shows the saved searches above the Saved button.
+    /// </summary>
+    private static void ShowSavedSearches()
+    {
+        foreach (var (item, bounds) in _items)
+        {
+            if (item != FindItem.Saved) continue;
+
+            var at = new POINT { x = Bounds.left + bounds.Left, y = Bounds.top + bounds.Top };
+            ClientToScreen(_frame, &at);
+            AppMenu.ShowSavedSearches(_frame, at.x, at.y);
+            return;
+        }
     }
 
     /// <summary>

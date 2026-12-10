@@ -78,6 +78,16 @@ internal static unsafe class FilterPane
     public static bool Visible { get; private set; }
 
     /// <summary>
+    /// Gets or sets whether the pane lists the lines that don't match. Setting it takes effect
+    /// with the next search, as when a saved search is picked.
+    /// </summary>
+    public static bool Exclude
+    {
+        get => _exclude;
+        set => _exclude = value;
+    }
+
+    /// <summary>
     /// Gets whether the keyboard's in the pane, so Copy and Select all mean its rows.
     /// </summary>
     public static bool HasFocus => Visible && GetFocus() == _hwnd;

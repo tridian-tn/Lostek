@@ -1,0 +1,17 @@
+# Lostek saved searches
+#
+# One search per line: its options, then a name, a | and the text to look for.
+# Without a name and a |, the text is its own name (so text with a | in it, like
+# a regex with alternatives, needs a name). The options are - for none,
+# or any of these joined with +, like case+regex:
+#   case     match case
+#   regex    the text is a regular expression
+#   exclude  the filter pane lists the lines that don't match
+#
+# Pick one with the Find bar's Saved button or Edit > Saved searches; "Save this
+# search" there adds the one you're on. Save this file and Lostek picks the change
+# up straight away.
+
+regex    Errors | error|exception|fatal
+-        warn
+regex    Slow (a second or more) | \b\d{4,} ?ms\b

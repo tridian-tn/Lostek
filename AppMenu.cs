@@ -23,6 +23,12 @@ internal static unsafe class AppMenu
     private const uint FindId = 152;
     private const uint FindNextId = 153;
     private const uint FindPreviousId = 154;
+    private const uint SaveSearchId = 155;
+    private const uint EditSearchesId = 156;
+
+    // The saved searches' entries, one per search, from here up.
+    private const uint FirstSearchId = 2000;
+    private const int MostSearches = 200;
 
     // The Open session submenu's entries, one per saved session, from here up.
     private const uint FirstSessionId = 1000;
@@ -41,6 +47,8 @@ internal static unsafe class AppMenu
     private static nint _fileMenu;
     private static nint _editMenu;
     private static nint _sessionsMenu;
+    private static nint _searchesMenu;
+    private static SavedSearch[] _searches = [];
     private static List<(string Name, string Path)> _sessions = [];
     private static nint _viewMenu;
     private static UpdateResult? _result;
@@ -77,6 +85,8 @@ internal static unsafe class AppMenu
         Append(_editMenu, FindId, "&Find...\tCtrl+F");
         Append(_editMenu, FindNextId, "Find &next\tF3");
         Append(_editMenu, FindPreviousId, "Find &previous\tShift+F3");
+        _searchesMenu = CreatePopupMenu();
+        AppendPopup(_editMenu, _searchesMenu, "Saved &searches");
 
         nint help = CreatePopupMenu();
         Append(help, CheckUpdatesId, "&Check for updates...");
@@ -106,6 +116,7 @@ internal static unsafe class AppMenu
         }
 
         if (menu == _sessionsMenu) FillSessions();
+        if (menu == _searchesMenu) FillSearches(menu);
         if (menu == _editMenu) EnableEditItems(menu);
         if (menu != _viewMenu) return;
 
@@ -134,6 +145,11 @@ internal static unsafe class AppMenu
             case FindId: FindBar.Open(); return true;
             case FindNextId: FindBar.Find(forward: true); return true;
             case FindPreviousId: FindBar.Find(forward: false); return true;
+            case SaveSearchId: MainWindow.SaveSearch(); return true;
+            case EditSearchesId: MainWindow.EditSearches(); return true;
+            case >= FirstSearchId when id - FirstSearchId < _searches.Length:
+                FindBar.Use(_searches[(int)(id - FirstSearchId)]);
+                return true;
             case >= FirstSessionId when id - FirstSessionId < _sessions.Count:
                 MainWindow.LoadSession(_sessions[(int)(id - FirstSessionId)].Path);
                 return true;
@@ -225,6 +241,52 @@ internal static unsafe class AppMenu
         EnableMenuItem(menu, CopyId, MainWindow.HasSelection ? MF_ENABLED : MF_GRAYED);
         EnableMenuItem(menu, SelectAllId, tabItems);
         foreach (uint id in (ReadOnlySpan<uint>)[FindId, FindNextId, FindPreviousId]) EnableMenuItem(menu, id, tabItems);
+    }
+
+    /// <summary>
+    /// Shows the saved searches as a menu of their own, for the Find bar's Saved button.
+    /// </summary>
+    /// <param name="hwnd">The main window, which gets the choice</param>
+    /// <param name="x">Where the menu's left goes, on the screen</param>
+    /// <param name="y">Where the menu's bottom goes, on the screen</param>
+    public static void ShowSavedSearches(nint hwnd, int x, int y)
+    {
+        nint menu = CreatePopupMenu();
+        FillSearches(menu);
+        TrackPopupMenu(menu, TPM_BOTTOMALIGN, x, y, 0, hwnd, null);
+        DestroyMenu(menu);
+    }
+
+    /// <summary>
+    /// Lists the saved searches in a menu, read afresh each time it opens, with the one being
+    /// searched for ticked, and then Save this search and Edit saved searches.
+    /// </summary>
+    private static void FillSearches(nint menu)
+    {
+        while (GetMenuItemCount(menu) > 0) RemoveMenu(menu, 0, MF_BYPOSITION);
+
+        MainWindow.ReloadSearches();
+        _searches = MainWindow.SavedSearches.Take(MostSearches).ToArray();
+        var current = FindBar.CurrentSearch;
+        for (int i = 0; i < _searches.Length; i++)
+        {
+            uint id = FirstSearchId + (uint)i;
+            Append(menu, id, _searches[i].Name.Replace("&", "&&"));
+            if (current is { } search && search.SameSearchAs(_searches[i])) CheckMenuItem(menu, id, MF_CHECKED);
+        }
+
+        if (_searches.Length == 0)
+        {
+            fixed (char* text = "No saved searches")
+            {
+                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, text);
+            }
+        }
+
+        AppendMenuW(menu, MF_SEPARATOR, 0, null);
+        Append(menu, SaveSearchId, "Sa&ve this search");
+        Append(menu, EditSearchesId, "&Edit saved searches...");
+        EnableMenuItem(menu, SaveSearchId, current is null ? MF_GRAYED : MF_ENABLED);
     }
 
     /// <summary>
