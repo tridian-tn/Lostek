@@ -20,6 +20,7 @@ internal static unsafe class Native
     public const uint SWP_NOACTIVATE = 0x0010;
     public static readonly nint DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4;
     public static readonly char* IDC_ARROW = (char*)32512;
+    public static readonly char* IDC_SIZENS = (char*)32645;
 
     // Messages
     public const uint WM_CREATE = 0x0001;
@@ -31,6 +32,8 @@ internal static unsafe class Native
     public const uint WM_MOUSEMOVE = 0x0200;
     public const uint WM_MOUSELEAVE = 0x02A3;
     public const uint WM_LBUTTONUP = 0x0202, WM_LBUTTONDBLCLK = 0x0203, WM_CONTEXTMENU = 0x007B, WM_CAPTURECHANGED = 0x0215;
+    public const uint WM_SETCURSOR = 0x0020;
+    public const int HTCLIENT = 1;
     public const uint WM_CHAR = 0x0102, WM_SETFONT = 0x0030, EM_SETSEL = 0x00B1, EN_CHANGE = 0x0300, ES_AUTOHSCROLL = 0x0080;
     public const int GWLP_WNDPROC = -4, SW_HIDE = 0, SW_SHOW = 5;
     public const uint CS_DBLCLKS = 0x0008, TPM_RIGHTBUTTON = 0x0002, GMEM_MOVEABLE = 0x0002, CF_UNICODETEXT = 13;
@@ -254,6 +257,8 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern int DestroyMenu(nint menu);
     [DllImport("user32", ExactSpelling = true)] public static extern int GetCursorPos(POINT* point);
     [DllImport("user32", ExactSpelling = true)] public static extern int ClientToScreen(nint hwnd, POINT* point);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint SetCursor(nint cursor);
+    [DllImport("user32", ExactSpelling = true)] public static extern int ScreenToClient(nint hwnd, POINT* point);
     [DllImport("user32", ExactSpelling = true)] public static extern int OpenClipboard(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] public static extern int EmptyClipboard();
     [DllImport("user32", ExactSpelling = true)] public static extern nint SetClipboardData(uint format, nint data);
@@ -279,6 +284,7 @@ internal static unsafe class Native
     [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreateSolidBrush(uint color);
     [DllImport("gdi32", ExactSpelling = true)] public static extern nint GetStockObject(int index);
     [DllImport("gdi32", ExactSpelling = true)] public static extern int SetBkMode(nint hdc, int mode);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int SetViewportOrgEx(nint hdc, int x, int y, POINT* old);
     [DllImport("gdi32", ExactSpelling = true)] public static extern nint CreatePen(int style, int width, uint color);
     [DllImport("gdi32", ExactSpelling = true)] public static extern int Polyline(nint hdc, POINT* points, int count);
 

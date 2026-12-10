@@ -160,6 +160,17 @@ internal sealed unsafe class LogFile : IDisposable
     }
 
     /// <summary>
+    /// Counts the newlines in bytes that start at a line start (or any offset this class handed out).
+    /// </summary>
+    /// <param name="bytes">The bytes to count in</param>
+    /// <returns>How many newlines there are</returns>
+    public int CountNewlines(ReadOnlySpan<byte> bytes)
+    {
+        if (Encoding == TextEncoding.Utf8) return bytes.Count((byte)'\n');
+        return MemoryMarshal.Cast<byte, char>(bytes).Count(NewlineUnit);
+    }
+
+    /// <summary>
     /// Finds the start of the line holding the character just before <paramref name="position"/>,
     /// which turns any byte offset (a scroll bar position, say) into a line start.
     /// </summary>
@@ -268,7 +279,12 @@ internal sealed unsafe class LogFile : IDisposable
         return limit;
     }
 
-    private int LastIndexOfNewline(ReadOnlySpan<byte> bytes)
+    /// <summary>
+    /// Finds the last newline in bytes that start at a line start (or any offset this class handed out).
+    /// </summary>
+    /// <param name="bytes">The bytes to search</param>
+    /// <returns>The newline's byte offset within <paramref name="bytes"/>, or -1</returns>
+    public int LastIndexOfNewline(ReadOnlySpan<byte> bytes)
     {
         if (Encoding == TextEncoding.Utf8) return bytes.LastIndexOf((byte)'\n');
 

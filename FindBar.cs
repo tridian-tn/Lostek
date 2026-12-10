@@ -11,15 +11,16 @@ internal enum FindItem
     None,
     MatchCase,
     Regex,
+    Filter,
     Previous,
     Next,
     Close,
 }
 
 /// <summary>
-/// The Find bar along the bottom of the window: a text box (Windows' own EDIT control), Match case
-/// and Regex toggles, Previous and Next, a status message and a close button, drawn by hand around
-/// the box like the toolbar.
+/// The Find bar along the bottom of the window: a text box (Windows' own EDIT control), Match case,
+/// Regex and Filter toggles, Previous and Next, a status message and a close button, drawn by hand
+/// around the box like the toolbar.
 /// </summary>
 /// <remarks>
 /// It finds as you type, starting from the current match, so adding letters narrows down where
@@ -146,7 +147,7 @@ internal static unsafe class FindBar
         nint old = SelectObject(dc, _font);
         var items = new List<(FindItem, TabBounds)>();
         int x = _box.Right + Scale(8);
-        foreach (var (item, label, toggle) in new[] { (FindItem.MatchCase, "Match case", true), (FindItem.Regex, "Regex", true), (FindItem.Previous, "Previous", false), (FindItem.Next, "Next", false) })
+        foreach (var (item, label, toggle) in new[] { (FindItem.MatchCase, "Match case", true), (FindItem.Regex, "Regex", true), (FindItem.Filter, "Filter", true), (FindItem.Previous, "Previous", false), (FindItem.Next, "Next", false) })
         {
             int w = Chrome.TextWidth(dc, label) + Scale(toggle ? 36 : 20);
             items.Add((item, new TabBounds(x, Scale(4), x + w, height - Scale(4))));
@@ -200,10 +201,16 @@ internal static unsafe class FindBar
             if (item == Hovered) Chrome.Fill(dc, b.Left, b.Top, b.Right, b.Bottom, Chrome.HoverBack);
             switch (item)
             {
-                case FindItem.MatchCase or FindItem.Regex:
+                case FindItem.MatchCase or FindItem.Regex or FindItem.Filter:
                     int size = Scale(13);
-                    Chrome.TickBox(dc, b.Left + Scale(10), (b.Top + b.Bottom - size) / 2, size, item == FindItem.MatchCase ? _matchCase : _regex, true, _tickPen);
-                    Chrome.Label(dc, item == FindItem.MatchCase ? "Match case" : "Regex", b.Left + Scale(29), b.Top, b.Right, b.Bottom, Chrome.Text);
+                    var (ticked, label) = item switch
+                    {
+                        FindItem.MatchCase => (_matchCase, "Match case"),
+                        FindItem.Regex => (_regex, "Regex"),
+                        _ => (FilterPane.Visible, "Filter"),
+                    };
+                    Chrome.TickBox(dc, b.Left + Scale(10), (b.Top + b.Bottom - size) / 2, size, ticked, true, _tickPen);
+                    Chrome.Label(dc, label, b.Left + Scale(29), b.Top, b.Right, b.Bottom, Chrome.Text);
                     break;
                 case FindItem.Previous or FindItem.Next:
                     Chrome.Label(dc, item == FindItem.Previous ? "Previous" : "Next", b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
@@ -232,6 +239,7 @@ internal static unsafe class FindBar
                 _regex = !_regex;
                 OnTextChanged();
                 break;
+            case FindItem.Filter: MainWindow.ToggleFilter(); break;
             case FindItem.Previous: Find(forward: false); break;
             case FindItem.Next: Find(forward: true); break;
             case FindItem.Close: Close(); break;
@@ -301,6 +309,7 @@ internal static unsafe class FindBar
         Cancel();
         var matcher = Current();
         _workspace.Matcher = matcher;
+        FilterPane.MatcherChanged(matcher);
         InvalidateRect(_frame, null, 0);
         _active()?.Redraw();
         if (matcher is null || _active() is not { } active) return;

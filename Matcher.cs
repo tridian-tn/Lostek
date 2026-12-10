@@ -25,12 +25,12 @@ internal abstract class Matcher
     {
         error = null;
         if (pattern.Length == 0) return null;
-        if (!regex) return new TextMatcher(pattern, matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        if (!regex) return new TextMatcher(pattern, matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) { Pattern = pattern };
 
         var options = RegexOptions.CultureInvariant | (matchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
         try
         {
-            return new RegexMatcher(new Regex(pattern, options, RegexTimeout));
+            return new RegexMatcher(new Regex(pattern, options, RegexTimeout)) { Pattern = pattern };
         }
         catch (RegexParseException e)
         {
@@ -38,6 +38,11 @@ internal abstract class Matcher
             return null;
         }
     }
+
+    /// <summary>
+    /// Gets what was typed to make it.
+    /// </summary>
+    public string Pattern { get; private init; } = "";
 
     /// <summary>
     /// Finds the first match that starts at or after <paramref name="from"/>. Matches of nothing,

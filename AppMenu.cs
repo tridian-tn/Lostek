@@ -34,6 +34,7 @@ internal static unsafe class AppMenu
     private const uint WrapId = 204;
     private const uint NextTabId = 205;
     private const uint PreviousTabId = 206;
+    private const uint FilterId = 207;
     private const uint CheckUpdatesId = 300;
     private const uint AboutId = 301;
 
@@ -65,6 +66,7 @@ internal static unsafe class AppMenu
         Append(_viewMenu, PreviousTabId, "&Previous tab\tCtrl+Shift+Tab");
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, WrapId, "&Wrap long lines\tAlt+Z");
+        Append(_viewMenu, FilterId, "F&ilter pane\tCtrl+L");
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, EditRulesId, "Edit &highlight rules...\tCtrl+H");
         Append(_viewMenu, EditSettingsId, "Edit &settings...\tCtrl+,");
@@ -109,6 +111,7 @@ internal static unsafe class AppMenu
 
         CheckMenuItem(menu, FollowId, MainWindow.Following ? MF_CHECKED : MF_UNCHECKED);
         CheckMenuItem(menu, WrapId, MainWindow.Wrapping ? MF_CHECKED : MF_UNCHECKED);
+        CheckMenuItem(menu, FilterId, MainWindow.Filtering ? MF_CHECKED : MF_UNCHECKED);
         foreach (uint id in (ReadOnlySpan<uint>)[FollowId, GoTopId, NextTabId, PreviousTabId]) EnableMenuItem(menu, id, tabItems);
     }
 
@@ -138,6 +141,7 @@ internal static unsafe class AppMenu
             case FollowId: MainWindow.ToggleFollow(); return true;
             case GoTopId: MainWindow.GoTop(); return true;
             case WrapId: MainWindow.ToggleWrap(); return true;
+            case FilterId: MainWindow.ToggleFilter(); return true;
             case NextTabId: MainWindow.Cycle(1); return true;
             case PreviousTabId: MainWindow.Cycle(-1); return true;
             case EditRulesId: MainWindow.EditRules(); return true;

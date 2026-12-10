@@ -64,6 +64,8 @@ internal static unsafe class MainWindow
 
     public static bool HasSelection => Active?.HasSelection ?? false;
 
+    public static bool Filtering => FilterPane.Visible;
+
     /// <summary>
     /// Creates the windows, opens the files named on the command line or else reopens the last
     /// session's tabs, and runs until the window closes.
@@ -119,6 +121,8 @@ internal static unsafe class MainWindow
         Bar.SetDpi(Workspace.Dpi);
         FindBar.Create(_frame, instance, Workspace, () => Active, Layout, () => SetFocus(_view));
         FindBar.SetDpi(Workspace.Dpi);
+        FilterPane.Create(_frame, instance, Workspace, () => Active, Layout, OnKey, () => SetFocus(_view));
+        FilterPane.SetDpi(Workspace.Dpi);
         AppMenu.Add(_frame);
 
         _startedWithFiles = args.Length > 0;
@@ -291,6 +295,16 @@ internal static unsafe class MainWindow
 
     public static void EditRules() => Edit(Workspace.Rules);
 
+    /// <summary>
+    /// Opens or closes the filter pane. With nothing to filter by yet, the Find bar opens too,
+    /// ready to type in.
+    /// </summary>
+    public static void ToggleFilter()
+    {
+        FilterPane.Toggle();
+        if (FilterPane.NeedsPattern) FindBar.Open();
+    }
+
     public static void SelectAll() => Active?.SelectAll();
 
     /// <summary>
@@ -379,6 +393,7 @@ internal static unsafe class MainWindow
                 Strip.SetDpi(Workspace.Dpi);
                 Bar.SetDpi(Workspace.Dpi);
                 FindBar.SetDpi(Workspace.Dpi);
+                FilterPane.SetDpi(Workspace.Dpi);
                 SettingsChanged();
                 return 0;
             case WM_COMMAND when FindBar.IsTextChange(wParam, lParam):
@@ -578,6 +593,7 @@ internal static unsafe class MainWindow
             case 'O' when control: ShowOpenDialog(); return true;
             case 'W' when control: CloseActive(); return true;
             case 'H' when control: EditRules(); return true;
+            case 'L' when control: ToggleFilter(); return true;
             case 'C' when control: Copy(); return true;
             case 'F' when control: FindBar.Open(); return true;
             case VK_F3: FindBar.Find(forward: !shift); return true;
@@ -598,6 +614,7 @@ internal static unsafe class MainWindow
         _active = index;
         Tabs[index].Activate();
         FindBar.TabChanged();
+        FilterPane.TabChanged();
         UpdateTitle();
         InvalidateStrip();
         InvalidateToolbar();
@@ -733,6 +750,7 @@ internal static unsafe class MainWindow
     private static void ShowNothing()
     {
         _active = -1;
+        FilterPane.TabChanged();
         var none = new SCROLLINFO { cbSize = (uint)sizeof(SCROLLINFO), fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL };
         SetScrollInfo(_view, SB_VERT, &none, 1);
         Layout();
@@ -749,6 +767,7 @@ internal static unsafe class MainWindow
         if (Workspace.Rules.ReloadIfChanged())
         {
             InvalidateRect(_view, null, 0);
+            FilterPane.Redraw();
             UpdateTitle();
         }
 
@@ -764,6 +783,7 @@ internal static unsafe class MainWindow
         }
 
         if (relabelled) Layout();
+        FilterPane.Wake();
     }
 
     /// <summary>
@@ -775,6 +795,7 @@ internal static unsafe class MainWindow
         Workspace.CreateFont();
         Layout();
         foreach (var tab in Tabs) tab.Relayout();
+        FilterPane.Redraw();
         UpdateTitle();
         InvalidateRect(_view, null, 0);
 
@@ -851,7 +872,8 @@ internal static unsafe class MainWindow
     }
 
     /// <summary>
-    /// Places the toolbar, the strip and the view. The strip only shows while there's a tab to show.
+    /// Places the toolbar, the strip, the view and the filter pane under it. The strip only shows
+    /// while there's a tab to show.
     /// </summary>
     private static void Layout()
     {
@@ -863,7 +885,7 @@ internal static unsafe class MainWindow
         var findBounds = FindBar.Bounds;
         InvalidateRect(_frame, &findBounds, 0);
 
-        var view = Strip.ViewBounds;
+        var view = FilterPane.Arrange(Strip.ViewBounds);
         MoveWindow(_view, view.left, view.top, Math.Max(0, view.right - view.left), Math.Max(0, view.bottom - view.top), 1);
         InvalidateToolbar();
         InvalidateStrip();

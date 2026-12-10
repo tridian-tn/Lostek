@@ -1,0 +1,615 @@
+using System.Runtime.InteropServices;
+using static Lostek.Native;
+
+namespace Lostek;
+
+/// <summary>
+/// What's under the mouse on the filter pane's header.
+/// </summary>
+internal enum PaneItem
+{
+    None,
+    Exclude,
+    Close,
+}
+
+/// <summary>
+/// The filter pane under the log: every line of the tab on show that matches the Find bar's
+/// search (or, excluding, every line that doesn't), with its line number and, for lines that
+/// arrive while it's open, the time they came. Picking a line shows it in the log above.
+/// </summary>
+/// <remarks>
+/// It's a window of its own, with its own scroll bar, and its header can be dragged to resize it.
+/// Rows are counted from the first line the filter found, not the first it still holds, so the
+/// view and the chosen row stay on the same lines as the earliest are dropped to make room.
+/// </remarks>
+internal static unsafe class FilterPane
+{
+    /// <summary>
+    /// Posted by the filter's thread when it has something new to show.
+    /// </summary>
+    public const uint WM_FILTER_CHANGED = WM_APP + 4;
+
+    private const int Margin = 4;
+    private const int WheelDeltaPerLine = 40;
+    private const uint GutterBack = 0xF3F3F3;
+    private const uint GutterText = 0x808080;
+    private const uint CurrentText = 0xFFFFFF;
+    private const uint ViewBack = 0xFFFFFF;
+    private const uint HeaderText = 0x404040;
+
+    private static nint _hwnd;
+    private static Workspace _workspace = null!;
+    private static Func<LogView?> _active = null!;
+    private static Action _relayout = null!;
+    private static Func<int, bool> _otherKeys = null!;
+    private static Action _focusView = null!;
+    private static nint _font;
+    private static nint _tickPen;
+    private static uint _dpi = 96;
+    private static nint _arrow;
+    private static nint _sizeNs;
+
+    private static Filter? _filter;
+    private static Matcher? _matcher;
+    private static bool _exclude;
+    private static FilterState _state;
+    private static FilterHit[] _rows = new FilterHit[64];
+
+    private static long _top;
+    private static long _current = -1;
+    private static bool _follow = true;
+    private static int _wheel;
+
+    // The height asked for, by default or by dragging; the window may be too small to give it all.
+    private static int _height;
+    private static int _width;
+    private static int _clientHeight;
+    private static (PaneItem Item, TabBounds Bounds)[] _items = [];
+    private static bool _resizing;
+    private static int _resizeFromY;
+    private static int _resizeFromHeight;
+
+    public static bool Visible { get; private set; }
+
+    private static int HeaderHeight => Scale(26);
+
+    private static int VisibleRows => Math.Max(1, (_clientHeight - HeaderHeight) / _workspace.LineHeight);
+
+    /// <summary>
+    /// Creates the pane's window, hidden, and remembers what it needs from the main window.
+    /// </summary>
+    /// <param name="frame">The main window</param>
+    /// <param name="instance">The module</param>
+    /// <param name="workspace">What the tabs share</param>
+    /// <param name="active">Gets the tab on show</param>
+    /// <param name="relayout">Lays the main window out again</param>
+    /// <param name="otherKeys">Handles a key the pane doesn't use</param>
+    /// <param name="focusView">Moves the keyboard back to the log</param>
+    public static void Create(nint frame, nint instance, Workspace workspace, Func<LogView?> active, Action relayout, Func<int, bool> otherKeys, Action focusView)
+    {
+        _workspace = workspace;
+        _active = active;
+        _relayout = relayout;
+        _otherKeys = otherKeys;
+        _focusView = focusView;
+        _arrow = LoadCursorW(0, IDC_ARROW);
+        _sizeNs = LoadCursorW(0, IDC_SIZENS);
+
+        fixed (char* paneClass = "Lostek.Filter")
+        {
+            // No class cursor: the pane picks its own, a resizing one over the header.
+            var pane = new WNDCLASSEXW
+            {
+                cbSize = (uint)sizeof(WNDCLASSEXW),
+                style = CS_DBLCLKS,
+                lpfnWndProc = &PaneProc,
+                hInstance = instance,
+                lpszClassName = paneClass,
+            };
+            RegisterClassExW(&pane);
+            _hwnd = CreateWindowExW(0, paneClass, null, WS_CHILD | WS_VSCROLL, 0, 0, 0, 0, frame, 0, instance, null);
+        }
+    }
+
+    public static void SetDpi(uint dpi)
+    {
+        if (_height > 0) _height = (int)(_height * (long)dpi / _dpi);
+        _dpi = dpi;
+        if (_font != 0) DeleteObject(_font);
+        if (_tickPen != 0) DeleteObject(_tickPen);
+        fixed (char* face = "Segoe UI")
+        {
+            _font = CreateFontW(-Scale(12), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, face);
+        }
+
+        _tickPen = CreatePen(PS_SOLID, Math.Max(1, Scale(2)), 0xFFFFFF);
+    }
+
+    /// <summary>
+    /// Gets whether the pane's open but has nothing to filter by yet.
+    /// </summary>
+    public static bool NeedsPattern => Visible && _matcher is null;
+
+    /// <summary>
+    /// Opens the pane, filtering by the Find bar's search if there is one, or closes it.
+    /// </summary>
+    public static void Toggle()
+    {
+        Visible = !Visible;
+        if (Visible)
+        {
+            _matcher = _workspace.Matcher ?? _matcher;
+            Restart();
+        }
+        else
+        {
+            Stop();
+            _focusView();
+        }
+
+        _relayout();
+    }
+
+    /// <summary>
+    /// Filters by a new search, as the Find bar's text or toggles change.
+    /// </summary>
+    /// <param name="matcher">The search, or null if the box is empty or the regex broken</param>
+    public static void MatcherChanged(Matcher? matcher)
+    {
+        _matcher = matcher;
+        if (Visible) Restart();
+    }
+
+    /// <summary>
+    /// Filters the tab that's now on show, or nothing if none is.
+    /// </summary>
+    public static void TabChanged()
+    {
+        if (Visible) Restart();
+    }
+
+    /// <summary>
+    /// Asks the filter to look for new lines, on the poll timer.
+    /// </summary>
+    public static void Wake() => _filter?.Wake();
+
+    /// <summary>
+    /// Draws the pane again, as when the font or the highlight rules change.
+    /// </summary>
+    public static void Redraw()
+    {
+        if (!Visible) return;
+        ClampTop();
+        UpdateScrollBar();
+        InvalidateRect(_hwnd, null, 0);
+    }
+
+    /// <summary>
+    /// Places the pane along the bottom of the area the log has, if it's open.
+    /// </summary>
+    /// <param name="area">The area for the log and the pane, in the main window</param>
+    /// <returns>What's left for the log</returns>
+    public static RECT Arrange(RECT area)
+    {
+        if (!Visible)
+        {
+            ShowWindow(_hwnd, SW_HIDE);
+            return area;
+        }
+
+        int total = Math.Max(0, area.bottom - area.top);
+        if (_height == 0) _height = total * 2 / 5;
+
+        int least = HeaderHeight + 2 * _workspace.LineHeight;
+        int height = Math.Min(total, Math.Clamp(_height, least, Math.Max(least, total - Scale(60))));
+        MoveWindow(_hwnd, area.left, area.bottom - height, Math.Max(0, area.right - area.left), height, 1);
+        ShowWindow(_hwnd, SW_SHOW);
+
+        area.bottom -= height;
+        return area;
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint PaneProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        switch (msg)
+        {
+            case WM_PAINT:
+                Paint(hwnd);
+                return 0;
+            case WM_ERASEBKGND:
+                return 1;
+            case WM_SIZE:
+                _width = LoWord(lParam);
+                _clientHeight = HiWord(lParam);
+                ArrangeHeader();
+                Redraw();
+                return 0;
+            case FilterPane.WM_FILTER_CHANGED:
+                OnFilterChanged();
+                return 0;
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONDBLCLK:
+                OnClick((short)LoWord(lParam), (short)HiWord(lParam));
+                return 0;
+            case WM_MOUSEMOVE when _resizing:
+                Resize();
+                return 0;
+            case WM_SETCURSOR when LoWord(lParam) == HTCLIENT:
+                SetCursor(OverHeaderSpace() ? _sizeNs : _arrow);
+                return 1;
+            case WM_LBUTTONUP:
+                if (_resizing) ReleaseCapture();
+                return 0;
+            case WM_CAPTURECHANGED:
+                _resizing = false;
+                return 0;
+            case WM_VSCROLL:
+                OnScrollBar(LoWord(wParam));
+                return 0;
+            case WM_MOUSEWHEEL:
+                _wheel += (short)HiWord(wParam);
+                int lines = _wheel / WheelDeltaPerLine;
+                _wheel -= lines * WheelDeltaPerLine;
+                if (lines != 0) ScrollBy(-lines);
+                return 0;
+            case WM_KEYDOWN:
+                if (OnKey((int)wParam)) return 0;
+                break;
+        }
+
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    private static void OnFilterChanged()
+    {
+        if (_filter is null) return;
+
+        _filter.Noticed();
+        _state = _filter.State();
+        ClampTop();
+        UpdateScrollBar();
+        InvalidateRect(_hwnd, null, 0);
+    }
+
+    private static void OnClick(int x, int y)
+    {
+        SetFocus(_hwnd);
+        if (y < HeaderHeight)
+        {
+            switch (ItemAt(x, y))
+            {
+                case PaneItem.Exclude:
+                    _exclude = !_exclude;
+                    Restart();
+                    break;
+                case PaneItem.Close:
+                    Toggle();
+                    break;
+                default:
+                    POINT at;
+                    GetCursorPos(&at);
+                    _resizing = true;
+                    _resizeFromY = at.y;
+                    _resizeFromHeight = _clientHeight;
+                    SetCapture(_hwnd);
+                    break;
+            }
+
+            return;
+        }
+
+        int row = (y - HeaderHeight) / _workspace.LineHeight;
+        long index = TopIndex + row;
+        if (index < _state.Rows) Choose(index);
+    }
+
+    /// <summary>
+    /// Follows the mouse while the header's dragged: the pane's top edge goes where the mouse goes.
+    /// </summary>
+    private static void Resize()
+    {
+        POINT at;
+        GetCursorPos(&at);
+        _height = Math.Max(0, _resizeFromHeight - (at.y - _resizeFromY));
+        _relayout();
+    }
+
+    /// <summary>
+    /// Says whether the mouse is over the header but not one of its buttons, where dragging resizes.
+    /// </summary>
+    private static bool OverHeaderSpace()
+    {
+        POINT at;
+        GetCursorPos(&at);
+        ScreenToClient(_hwnd, &at);
+        return at.y >= 0 && at.y < HeaderHeight && ItemAt(at.x, at.y) == PaneItem.None;
+    }
+
+    private static bool OnKey(int key)
+    {
+        int page = Math.Max(1, VisibleRows - 1);
+        switch (key)
+        {
+            case VK_UP: Move(-1); return true;
+            case VK_DOWN: Move(1); return true;
+            case VK_PRIOR: Move(-page); return true;
+            case VK_NEXT: Move(page); return true;
+            case VK_HOME: Choose(0); return true;
+            case VK_END: Choose(_state.Rows - 1); return true;
+            case VK_ESCAPE: _focusView(); return true;
+            default: return _otherKeys(key);
+        }
+    }
+
+    /// <summary>
+    /// Moves the chosen row up or down, starting from the top row if none's chosen.
+    /// </summary>
+    private static void Move(int rows)
+    {
+        long current = _current - _state.Dropped;
+        if (current < 0 || current >= _state.Rows) current = TopIndex - (rows > 0 ? 1 : 0);
+        Choose(Math.Clamp(current + rows, 0, _state.Rows - 1));
+    }
+
+    /// <summary>
+    /// Chooses a row: shows its line in the log, and scrolls the pane to it if need be.
+    /// </summary>
+    /// <param name="index">The row, counting from the earliest the filter holds</param>
+    private static void Choose(long index)
+    {
+        if (_filter is null || index < 0 || index >= _state.Rows) return;
+
+        Span<FilterHit> hit = stackalloc FilterHit[1];
+        if (_filter.CopyRows((int)index, hit) == 0) return;
+
+        _current = _state.Dropped + index;
+        long top = TopIndex;
+        if (index < top) top = index;
+        else if (index >= top + VisibleRows) top = index - VisibleRows + 1;
+        SetTop(top);
+
+        _active()?.GoToLine(hit[0].Offset);
+        InvalidateRect(_hwnd, null, 0);
+    }
+
+    private static void OnScrollBar(int code)
+    {
+        int page = Math.Max(1, VisibleRows - 1);
+        switch (code)
+        {
+            case SB_LINEUP: ScrollBy(-1); break;
+            case SB_LINEDOWN: ScrollBy(1); break;
+            case SB_PAGEUP: ScrollBy(-page); break;
+            case SB_PAGEDOWN: ScrollBy(page); break;
+            case SB_TOP: SetTop(0); break;
+            case SB_BOTTOM: SetTop(long.MaxValue); break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION:
+                var si = new SCROLLINFO { cbSize = (uint)sizeof(SCROLLINFO), fMask = SIF_TRACKPOS };
+                GetScrollInfo(_hwnd, SB_VERT, &si);
+                SetTop(si.nTrackPos);
+                break;
+        }
+    }
+
+    private static void ScrollBy(int rows) => SetTop(TopIndex + rows);
+
+    /// <summary>
+    /// Gets the top row, counting from the earliest the filter holds.
+    /// </summary>
+    private static long TopIndex => Math.Max(0, _top - _state.Dropped);
+
+    private static long LastTop => Math.Max(0, _state.Rows - VisibleRows);
+
+    /// <summary>
+    /// Scrolls to a row, and follows new lines if that's the bottom.
+    /// </summary>
+    private static void SetTop(long index)
+    {
+        index = Math.Clamp(index, 0, LastTop);
+        _top = _state.Dropped + index;
+        _follow = index >= LastTop;
+        UpdateScrollBar();
+        InvalidateRect(_hwnd, null, 0);
+    }
+
+    /// <summary>
+    /// Keeps the top row within the rows there are, and on the last page while following.
+    /// </summary>
+    private static void ClampTop()
+    {
+        long index = _follow ? LastTop : Math.Min(TopIndex, LastTop);
+        _top = _state.Dropped + index;
+    }
+
+    private static void UpdateScrollBar()
+    {
+        var si = new SCROLLINFO
+        {
+            cbSize = (uint)sizeof(SCROLLINFO),
+            fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL,
+            nMin = 0,
+            nMax = Math.Max(0, _state.Rows - 1),
+            nPage = (uint)VisibleRows,
+            nPos = (int)TopIndex,
+        };
+        SetScrollInfo(_hwnd, SB_VERT, &si, 1);
+    }
+
+    /// <summary>
+    /// Starts filtering afresh: the tab on show, by the current search, from the top.
+    /// </summary>
+    private static void Restart()
+    {
+        Stop();
+        _state = default;
+        _top = 0;
+        _current = -1;
+        _follow = true;
+
+        if (_matcher is { } matcher && _active() is { } tab)
+        {
+            nint hwnd = _hwnd;
+            _filter = new Filter(tab.Path, matcher, _exclude, () => PostMessageW(hwnd, WM_FILTER_CHANGED, 0, 0));
+        }
+
+        UpdateScrollBar();
+        InvalidateRect(_hwnd, null, 0);
+    }
+
+    private static void Stop()
+    {
+        _filter?.Dispose();
+        _filter = null;
+    }
+
+    private static void ArrangeHeader()
+    {
+        nint dc = CreateCompatibleDC(0);
+        nint old = SelectObject(dc, _font);
+        int height = HeaderHeight;
+        int close = Scale(28);
+        int closeLeft = _width - close - Scale(2);
+        int excludeWidth = Chrome.TextWidth(dc, "Exclude") + Scale(36);
+        _items =
+        [
+            (PaneItem.Exclude, new TabBounds(closeLeft - excludeWidth - Scale(4), Scale(2), closeLeft - Scale(4), height - Scale(2))),
+            (PaneItem.Close, new TabBounds(closeLeft, Scale(2), closeLeft + close, height - Scale(2))),
+        ];
+        SelectObject(dc, old);
+        DeleteDC(dc);
+    }
+
+    private static PaneItem ItemAt(int x, int y)
+    {
+        foreach (var (item, bounds) in _items)
+        {
+            if (bounds.Contains(x, y)) return item;
+        }
+
+        return PaneItem.None;
+    }
+
+    private static void Paint(nint hwnd)
+    {
+        PAINTSTRUCT ps;
+        nint screen = BeginPaint(hwnd, &ps);
+        int width = Math.Max(1, _width);
+        int height = Math.Max(1, _clientHeight);
+        nint dc = CreateCompatibleDC(screen);
+        nint bitmap = CreateCompatibleBitmap(screen, width, height);
+        nint oldBitmap = SelectObject(dc, bitmap);
+
+        DrawHeader(dc, width);
+        int y = DrawRows(dc, width);
+        if (y < height) Chrome.Fill(dc, 0, y, width, height, ViewBack);
+
+        BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, oldBitmap);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        EndPaint(hwnd, &ps);
+    }
+
+    private static void DrawHeader(nint dc, int width)
+    {
+        int height = HeaderHeight;
+        Chrome.Fill(dc, 0, 0, width, height, Chrome.BarBack);
+        Chrome.Fill(dc, 0, 0, width, 1, Chrome.Divider);
+        Chrome.Fill(dc, 0, height - 1, width, height, Chrome.Divider);
+
+        nint oldFont = SelectObject(dc, _font);
+        SetBkMode(dc, TRANSPARENT);
+        int textRight = width;
+        foreach (var (item, b) in _items)
+        {
+            textRight = Math.Min(textRight, b.Left);
+            if (item == PaneItem.Exclude)
+            {
+                int size = Scale(13);
+                Chrome.TickBox(dc, b.Left + Scale(10), (b.Top + b.Bottom - size) / 2, size, _exclude, true, _tickPen);
+                Chrome.Label(dc, "Exclude", b.Left + Scale(29), b.Top, b.Right, b.Bottom, Chrome.Text);
+            }
+            else
+            {
+                Chrome.Label(dc, "×", b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
+            }
+        }
+
+        Chrome.Label(dc, Describe(), Scale(8), 0, textRight - Scale(8), height, HeaderText);
+        SelectObject(dc, oldFont);
+    }
+
+    /// <summary>
+    /// Says what the pane's showing, for its header.
+    /// </summary>
+    private static string Describe()
+    {
+        if (_matcher is not { } matcher) return "Type in the Find bar (Ctrl+F) to filter the lines";
+        if (_filter is null) return "Open a file to filter it";
+
+        string what = $"{(_exclude ? "not matching" : "matching")} \"{matcher.Pattern}\"";
+        long total = _state.Dropped + _state.Rows;
+        string count = total == 1 ? "1 line" : $"{total:N0} lines";
+        if (!_state.CaughtUp) return $"Filtering... {_state.Percent}%: {count} {what} so far";
+
+        string kept = _state.Dropped > 0 ? $" (showing the last {_state.Rows:N0})" : "";
+        return $"{count} {what}{kept}";
+    }
+
+    /// <summary>
+    /// Draws the rows on show: each line's number and arrival time in a gutter, then the line as
+    /// the log draws it.
+    /// </summary>
+    /// <returns>How far down the drawing reached</returns>
+    private static int DrawRows(nint dc, int width)
+    {
+        int y = HeaderHeight;
+        if (_filter is null || _active() is not { } tab) return y;
+
+        int visible = VisibleRows + 1;
+        if (_rows.Length < visible) _rows = new FilterHit[visible];
+        int count = _filter.CopyRows((int)TopIndex, _rows.AsSpan(0, visible));
+
+        nint oldFont = SelectObject(dc, _workspace.Font);
+        int lineHeight = _workspace.LineHeight;
+        int charWidth = _workspace.AverageCharWidth;
+        int digits = Math.Max(4, (_state.LastLine + 1).ToString().Length);
+
+        // The number, a space, the time and a space, in the log's own fixed-width font.
+        int gutter = Margin + (digits + 10) * charWidth + Margin;
+        int offset = _workspace.Settings.Values.TextOffset;
+        var matcher = _exclude ? null : _filter.Matcher;
+        for (int i = 0; i < count; i++)
+        {
+            var hit = _rows[i];
+            bool current = _state.Dropped + TopIndex + i == _current;
+            string number = (hit.Line + 1).ToString().PadLeft(digits);
+            string time = hit.Arrived == 0 ? "" : new DateTime(hit.Arrived).ToString("HH:mm:ss");
+            string label = $"{number} {time}";
+
+            SetTextColor(dc, current ? CurrentText : GutterText);
+            SetBkColor(dc, current ? Chrome.Accent : GutterBack);
+            var rect = new RECT { left = 0, top = y, right = gutter, bottom = y + lineHeight };
+            fixed (char* text = label)
+            {
+                ExtTextOutW(dc, Margin, y + offset, ETO_OPAQUE | ETO_CLIPPED, &rect, text, (uint)label.Length, null);
+            }
+
+            // The log draws from its own left edge, so move that edge past the gutter.
+            POINT old;
+            SetViewportOrgEx(dc, gutter, 0, &old);
+            tab.DrawRow(dc, y, hit.Offset, matcher);
+            SetViewportOrgEx(dc, old.x, old.y, null);
+
+            y += lineHeight;
+        }
+
+        SelectObject(dc, oldFont);
+        return y;
+    }
+
+    private static int Scale(int pixels) => (int)(pixels * _dpi / 96);
+}

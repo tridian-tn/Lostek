@@ -254,7 +254,7 @@ internal sealed unsafe class LogView : IDisposable
             int newline = _file.IndexOfNewline(data[position..]);
             int end = newline < 0 ? read : position + newline;
 
-            y = DrawLine(dc, y, data[position..end], skipRows, _top + position);
+            y = DrawLine(dc, y, data[position..end], skipRows, _top + position, Wrap, _workspace.Matcher, showSelection: true);
             skipRows = 0;
             position = newline < 0 ? read : end + unit;
         }
@@ -410,6 +410,42 @@ internal sealed unsafe class LogView : IDisposable
         if (!onShow) Position = (_file.LinesBack(position.Line, VisibleRows / 3), 0);
 
         Changed();
+    }
+
+    /// <summary>
+    /// Selects a whole line and scrolls it into view, as picking it in the filter pane does.
+    /// </summary>
+    /// <param name="lineStart">The line's start</param>
+    public void GoToLine(long lineStart)
+    {
+        Select(new TextPos(lineStart, 0), new TextPos(lineStart, int.MaxValue));
+        Reveal(new TextPos(lineStart, 0));
+    }
+
+    /// <summary>
+    /// Draws one line as a single row, cut off at the edge, for the filter pane. It doesn't show
+    /// the selection, which can change without the pane being drawn again.
+    /// </summary>
+    /// <param name="dc">Where to draw, with the font selected</param>
+    /// <param name="y">Where the row goes</param>
+    /// <param name="lineStart">The line's start</param>
+    /// <param name="matcher">What to mark matches of, if anything</param>
+    public void DrawRow(nint dc, int y, long lineStart, Matcher? matcher)
+    {
+        int read;
+        try
+        {
+            read = _file.Read(lineStart, _workspace.View.AsSpan(0, Workspace.MaxLineBytes + 4));
+        }
+        catch (IOException)
+        {
+            read = 0;
+        }
+
+        var bytes = _workspace.View.AsSpan(0, read);
+        int newline = _file.IndexOfNewline(bytes);
+        if (newline >= 0) bytes = bytes[..newline];
+        DrawLine(dc, y, bytes, 0, lineStart, wrap: false, matcher, showSelection: false);
     }
 
     /// <summary>
@@ -615,8 +651,11 @@ internal sealed unsafe class LogView : IDisposable
     /// <param name="bytes">The line's bytes, without its newline</param>
     /// <param name="skipRows">How many of its rows are scrolled off the top</param>
     /// <param name="lineStart">The line's byte offset, to tell whether it's selected</param>
+    /// <param name="wrap">Whether to wrap it, or draw one row cut off at the edge</param>
+    /// <param name="matcher">What to mark matches of, if anything</param>
+    /// <param name="showSelection">Whether to show the selection</param>
     /// <returns>Where the next line goes</returns>
-    private int DrawLine(nint dc, int y, ReadOnlySpan<byte> bytes, int skipRows, long lineStart)
+    private int DrawLine(nint dc, int y, ReadOnlySpan<byte> bytes, int skipRows, long lineStart, bool wrap, Matcher? matcher, bool showSelection)
     {
         var line = Decode(bytes);
         int length = line.Length;
@@ -636,7 +675,7 @@ internal sealed unsafe class LogView : IDisposable
         SetTextColor(dc, fore);
         SetBkColor(dc, back);
 
-        var selected = SelectedColumns(lineStart, length);
+        var selected = showSelection ? SelectedColumns(lineStart, length) : null;
         var text = _workspace.Expanded.AsSpan(0, count);
         int offset = _workspace.Settings.Values.TextOffset;
         int lineHeight = _workspace.LineHeight;
@@ -646,12 +685,12 @@ internal sealed unsafe class LogView : IDisposable
         {
             do
             {
-                int end = Wrap ? Wrapping.RowEnd(text, start, Fit(text, start)) : count;
+                int end = wrap ? Wrapping.RowEnd(text, start, Fit(text, start)) : count;
                 if (row++ >= skipRows)
                 {
                     var rect = new RECT { left = 0, top = y, right = _workspace.Width, bottom = y + lineHeight };
                     ExtTextOutW(dc, Margin, y + offset, ETO_OPAQUE | ETO_CLIPPED, &rect, chars + start, (uint)(end - start), null);
-                    if (_workspace.Matcher is { } matcher) DrawMatches(dc, y, chars, start, end, line, matcher);
+                    if (matcher is not null) DrawMatches(dc, y, chars, start, end, line, matcher);
                     if (selected is { } columns) DrawSelected(dc, y, chars, start, end, end >= count, columns);
                     SetTextColor(dc, fore);
                     SetBkColor(dc, back);
