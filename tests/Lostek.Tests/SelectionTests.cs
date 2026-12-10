@@ -215,6 +215,32 @@ public sealed class CopyTests : IDisposable
         Assert.Null(view.SelectedText(1000));
     }
 
+    [Fact]
+    public void LinesText_CopiesTheLinesGiven_AsTheyAreInTheFile()
+    {
+        // Lines start at 0, 8, 15 and 20: the filter pane hands over just the ones it lists.
+        var view = Open(Text.UTF8.GetBytes("one\ttwo\nthree\r\nfour\nfive"));
+
+        Assert.Equal("one\ttwo\r\nfour\r\nfive", view.LinesText([0, 15, 20], 1000));
+    }
+
+    [Fact]
+    public void LinesText_IncludesEmptyLines()
+    {
+        var view = Open(Text.UTF8.GetBytes("a\n\nb\n"));
+
+        Assert.Equal("a\r\n\r\nb", view.LinesText([0, 2, 3], 1000));
+    }
+
+    [Fact]
+    public void LinesText_GivesUp_PastTheLimit()
+    {
+        var view = Open(Text.UTF8.GetBytes("abcdef\nghijkl\n"));
+
+        Assert.Null(view.LinesText([0, 7], 10));
+        Assert.Equal("abcdef", view.LinesText([0], 10));
+    }
+
     private LogView Open(byte[] content)
     {
         string path = Path.Combine(_folder, Guid.NewGuid().ToString("N") + ".log");

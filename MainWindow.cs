@@ -62,7 +62,11 @@ internal static unsafe class MainWindow
 
     public static bool HasTabs => Tabs.Count > 0;
 
-    public static bool HasSelection => Active?.HasSelection ?? false;
+    /// <summary>
+    /// Gets whether there's something to copy: rows in the filter pane if the keyboard's there,
+    /// and the log's selection otherwise.
+    /// </summary>
+    public static bool HasSelection => FilterPane.HasFocus ? FilterPane.HasChosenRows : Active?.HasSelection ?? false;
 
     public static bool Filtering => FilterPane.Visible;
 
@@ -305,16 +309,22 @@ internal static unsafe class MainWindow
         if (FilterPane.NeedsPattern) FindBar.Open();
     }
 
-    public static void SelectAll() => Active?.SelectAll();
+    public static void SelectAll()
+    {
+        if (FilterPane.HasFocus) FilterPane.SelectAll();
+        else Active?.SelectAll();
+    }
 
     /// <summary>
-    /// Copies the selection to the clipboard, as text.
+    /// Copies the selection to the clipboard, as text: the rows chosen in the filter pane if the
+    /// keyboard's there, and the log's selection otherwise.
     /// </summary>
     public static void Copy()
     {
-        if (Active is not { HasSelection: true } tab) return;
+        if (!HasSelection || Active is not { } tab) return;
 
-        if (tab.SelectedText(MaxCopyChars) is not { } text)
+        string? text = FilterPane.HasFocus ? FilterPane.SelectedText(MaxCopyChars) : tab.SelectedText(MaxCopyChars);
+        if (text is null)
         {
             ShowError($"The selection's too big to copy: the most is {MaxCopyChars / (1024 * 1024)} million characters.");
             return;

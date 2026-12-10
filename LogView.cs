@@ -39,6 +39,10 @@ internal sealed unsafe class LogView : IDisposable
     private int _topRow;
     private bool _follow = true;
     private long _visibleBytes;
+
+    // Where the top line was when _visibleBytes was measured: after a jump that hasn't been drawn
+    // yet, it describes somewhere else.
+    private long _measuredTop = -1;
     private uint _scrollPage;
 
     // The selection runs from the anchor, where it started, to the caret, where it's been dragged
@@ -260,6 +264,7 @@ internal sealed unsafe class LogView : IDisposable
         }
 
         _visibleBytes = position;
+        _measuredTop = _top;
         return y;
     }
 
@@ -405,7 +410,7 @@ internal sealed unsafe class LogView : IDisposable
         _follow = false;
 
         // On show already, and not on the bottom row, which may be cut off.
-        bool onShow = position.Line >= _top && position.Line < _top + _visibleBytes
+        bool onShow = _measuredTop == _top && position.Line >= _top && position.Line < _top + _visibleBytes
             && _file.LinesForward(position.Line, 1) is long next && (next < 0 || next < _top + _visibleBytes);
         if (!onShow) Position = (_file.LinesBack(position.Line, VisibleRows / 3), 0);
 
@@ -521,6 +526,28 @@ internal sealed unsafe class LogView : IDisposable
 
             offset += position;
         }
+    }
+
+    /// <summary>
+    /// Gets whole lines' text as it is in the file, with Windows line endings between them, as
+    /// copying rows from the filter pane does. A line's cut short past the longest the view shows.
+    /// </summary>
+    /// <param name="lineStarts">Where each line starts</param>
+    /// <param name="maxChars">The most to gather before giving up</param>
+    /// <returns>The text; null if there's more than <paramref name="maxChars"/></returns>
+    public string? LinesText(IEnumerable<long> lineStarts, int maxChars)
+    {
+        var text = new System.Text.StringBuilder();
+        bool first = true;
+        foreach (long lineStart in lineStarts)
+        {
+            if (!first) text.Append("\r\n");
+            first = false;
+            text.Append(LineText(lineStart));
+            if (text.Length > maxChars) return null;
+        }
+
+        return text.ToString();
     }
 
     /// <summary>

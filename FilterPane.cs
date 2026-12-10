@@ -16,7 +16,8 @@ internal enum PaneItem
 /// <summary>
 /// The filter pane under the log: every line of the tab on show that matches the Find bar's
 /// search (or, excluding, every line that doesn't), with its line number and, for lines that
-/// arrive while it's open, the time they came. Picking a line shows it in the log above.
+/// arrive while it's open, the time they came. Picking a line shows it in the log above, and
+/// Shift picks a run of them to copy.
 /// </summary>
 /// <remarks>
 /// It's a window of its own, with its own scroll bar, and its header can be dragged to resize it.
@@ -39,6 +40,7 @@ internal static unsafe class FilterPane
     private const uint HeaderText = 0x404040;
 
     private static nint _hwnd;
+    private static nint _frame;
     private static Workspace _workspace = null!;
     private static Func<LogView?> _active = null!;
     private static Action _relayout = null!;
@@ -58,6 +60,9 @@ internal static unsafe class FilterPane
 
     private static long _top;
     private static long _current = -1;
+
+    // Where a run of chosen rows started, Shift+click or Shift+arrow extending it to the current row.
+    private static long _anchor = -1;
     private static bool _follow = true;
     private static int _wheel;
 
@@ -71,6 +76,16 @@ internal static unsafe class FilterPane
     private static int _resizeFromHeight;
 
     public static bool Visible { get; private set; }
+
+    /// <summary>
+    /// Gets whether the keyboard's in the pane, so Copy and Select all mean its rows.
+    /// </summary>
+    public static bool HasFocus => Visible && GetFocus() == _hwnd;
+
+    /// <summary>
+    /// Gets whether any rows are chosen.
+    /// </summary>
+    public static bool HasChosenRows => _filter is not null && ChosenRange() is not null;
 
     private static int HeaderHeight => Scale(26);
 
@@ -88,6 +103,7 @@ internal static unsafe class FilterPane
     /// <param name="focusView">Moves the keyboard back to the log</param>
     public static void Create(nint frame, nint instance, Workspace workspace, Func<LogView?> active, Action relayout, Func<int, bool> otherKeys, Action focusView)
     {
+        _frame = frame;
         _workspace = workspace;
         _active = active;
         _relayout = relayout;
@@ -231,7 +247,13 @@ internal static unsafe class FilterPane
                 return 0;
             case WM_LBUTTONDOWN:
             case WM_LBUTTONDBLCLK:
-                OnClick((short)LoWord(lParam), (short)HiWord(lParam));
+                OnClick((short)LoWord(lParam), (short)HiWord(lParam), (wParam & MK_SHIFT) != 0);
+                return 0;
+            case WM_RBUTTONDOWN:
+                OnRightClick((short)HiWord(lParam));
+                return 0;
+            case WM_CONTEXTMENU:
+                ShowContextMenu(lParam);
                 return 0;
             case WM_MOUSEMOVE when _resizing:
                 Resize();
@@ -273,7 +295,7 @@ internal static unsafe class FilterPane
         InvalidateRect(_hwnd, null, 0);
     }
 
-    private static void OnClick(int x, int y)
+    private static void OnClick(int x, int y, bool extend)
     {
         SetFocus(_hwnd);
         if (y < HeaderHeight)
@@ -300,9 +322,52 @@ internal static unsafe class FilterPane
             return;
         }
 
-        int row = (y - HeaderHeight) / _workspace.LineHeight;
-        long index = TopIndex + row;
-        if (index < _state.Rows) Choose(index);
+        if (RowAt(y) is long index) Choose(index, extend);
+    }
+
+    /// <summary>
+    /// Chooses the row under the mouse before the menu comes up, unless it's already among those
+    /// chosen, so Copy copies what was right-clicked.
+    /// </summary>
+    private static void OnRightClick(int y)
+    {
+        SetFocus(_hwnd);
+        if (RowAt(y) is not long index) return;
+
+        long row = _state.Dropped + index;
+        if (ChosenRange() is not { } range || row < range.First || row > range.Last) Choose(index, extend: false);
+    }
+
+    /// <summary>
+    /// Shows Copy and Select all at the mouse, or at the pane's corner when the menu key was used.
+    /// </summary>
+    private static void ShowContextMenu(nint lParam)
+    {
+        POINT at;
+        if (lParam == -1)
+        {
+            at = new POINT { x = 0, y = HeaderHeight };
+            ClientToScreen(_hwnd, &at);
+        }
+        else
+        {
+            at = new POINT { x = (short)LoWord(lParam), y = (short)HiWord(lParam) };
+        }
+
+        nint menu = AppMenu.CreateContextMenu();
+        TrackPopupMenu(menu, TPM_RIGHTBUTTON, at.x, at.y, 0, _frame, null);
+        DestroyMenu(menu);
+    }
+
+    /// <summary>
+    /// Finds the row at a height in the pane.
+    /// </summary>
+    /// <returns>The row, counting from the earliest the filter holds; null if there's none there</returns>
+    private static long? RowAt(int y)
+    {
+        if (y < HeaderHeight) return null;
+        long index = TopIndex + (y - HeaderHeight) / _workspace.LineHeight;
+        return index < _state.Rows ? index : null;
     }
 
     /// <summary>
@@ -330,14 +395,15 @@ internal static unsafe class FilterPane
     private static bool OnKey(int key)
     {
         int page = Math.Max(1, VisibleRows - 1);
+        bool shift = GetKeyState(VK_SHIFT) < 0;
         switch (key)
         {
-            case VK_UP: Move(-1); return true;
-            case VK_DOWN: Move(1); return true;
-            case VK_PRIOR: Move(-page); return true;
-            case VK_NEXT: Move(page); return true;
-            case VK_HOME: Choose(0); return true;
-            case VK_END: Choose(_state.Rows - 1); return true;
+            case VK_UP: Move(-1, shift); return true;
+            case VK_DOWN: Move(1, shift); return true;
+            case VK_PRIOR: Move(-page, shift); return true;
+            case VK_NEXT: Move(page, shift); return true;
+            case VK_HOME: Choose(0, shift); return true;
+            case VK_END: Choose(_state.Rows - 1, shift); return true;
             case VK_ESCAPE: _focusView(); return true;
             default: return _otherKeys(key);
         }
@@ -346,18 +412,19 @@ internal static unsafe class FilterPane
     /// <summary>
     /// Moves the chosen row up or down, starting from the top row if none's chosen.
     /// </summary>
-    private static void Move(int rows)
+    private static void Move(int rows, bool extend)
     {
         long current = _current - _state.Dropped;
         if (current < 0 || current >= _state.Rows) current = TopIndex - (rows > 0 ? 1 : 0);
-        Choose(Math.Clamp(current + rows, 0, _state.Rows - 1));
+        Choose(Math.Clamp(current + rows, 0, _state.Rows - 1), extend);
     }
 
     /// <summary>
     /// Chooses a row: shows its line in the log, and scrolls the pane to it if need be.
     /// </summary>
     /// <param name="index">The row, counting from the earliest the filter holds</param>
-    private static void Choose(long index)
+    /// <param name="extend">Choose every row from where the run started to this one, as Shift does</param>
+    private static void Choose(long index, bool extend)
     {
         if (_filter is null || index < 0 || index >= _state.Rows) return;
 
@@ -365,6 +432,7 @@ internal static unsafe class FilterPane
         if (_filter.CopyRows((int)index, hit) == 0) return;
 
         _current = _state.Dropped + index;
+        if (!extend || _anchor < _state.Dropped) _anchor = _current;
         long top = TopIndex;
         if (index < top) top = index;
         else if (index >= top + VisibleRows) top = index - VisibleRows + 1;
@@ -447,6 +515,7 @@ internal static unsafe class FilterPane
         _state = default;
         _top = 0;
         _current = -1;
+        _anchor = -1;
         _follow = true;
 
         if (_matcher is { } matcher && _active() is { } tab)
@@ -582,10 +651,12 @@ internal static unsafe class FilterPane
         int gutter = Margin + (digits + 10) * charWidth + Margin;
         int offset = _workspace.Settings.Values.TextOffset;
         var matcher = _exclude ? null : _filter.Matcher;
+        var chosen = ChosenRange();
         for (int i = 0; i < count; i++)
         {
             var hit = _rows[i];
-            bool current = _state.Dropped + TopIndex + i == _current;
+            long row = _state.Dropped + TopIndex + i;
+            bool current = chosen is { } range && row >= range.First && row <= range.Last;
             string number = (hit.Line + 1).ToString().PadLeft(digits);
             string time = hit.Arrived == 0 ? "" : new DateTime(hit.Arrived).ToString("HH:mm:ss");
             string label = $"{number} {time}";
@@ -609,6 +680,58 @@ internal static unsafe class FilterPane
 
         SelectObject(dc, oldFont);
         return y;
+    }
+
+    /// <summary>
+    /// Chooses every row, for copying, without moving the log.
+    /// </summary>
+    public static void SelectAll()
+    {
+        if (_filter is null || _state.Rows == 0) return;
+
+        _anchor = _state.Dropped;
+        _current = _state.Dropped + _state.Rows - 1;
+        InvalidateRect(_hwnd, null, 0);
+    }
+
+    /// <summary>
+    /// Gets the chosen rows' lines as they are in the file, with Windows line endings between them.
+    /// </summary>
+    /// <param name="maxChars">The most to gather before giving up</param>
+    /// <returns>The text; null if no rows are chosen or there's more than <paramref name="maxChars"/></returns>
+    public static string? SelectedText(int maxChars)
+    {
+        if (_filter is not { } filter || _active() is not { } tab || ChosenRange() is not { } range) return null;
+        return tab.LinesText(ChosenOffsets(filter, range.First - _state.Dropped, range.Last - _state.Dropped), maxChars);
+    }
+
+    /// <summary>
+    /// Gets the chosen rows, as counted from the first line the filter found, earliest first.
+    /// Rows dropped to make room since they were chosen aren't among them.
+    /// </summary>
+    private static (long First, long Last)? ChosenRange()
+    {
+        if (_current < 0) return null;
+
+        long first = Math.Max(Math.Min(_anchor, _current), _state.Dropped);
+        long last = Math.Min(Math.Max(_anchor, _current), _state.Dropped + _state.Rows - 1);
+        return first <= last ? (first, last) : null;
+    }
+
+    /// <summary>
+    /// Lists where the chosen rows' lines start, reading them from the filter a batch at a time.
+    /// </summary>
+    private static IEnumerable<long> ChosenOffsets(Filter filter, long first, long last)
+    {
+        var batch = new FilterHit[1024];
+        for (long index = first; index <= last;)
+        {
+            int count = filter.CopyRows((int)index, batch.AsSpan(0, (int)Math.Min(batch.Length, last - index + 1)));
+            if (count == 0) yield break;
+
+            for (int i = 0; i < count; i++) yield return batch[i].Offset;
+            index += count;
+        }
     }
 
     private static int Scale(int pixels) => (int)(pixels * _dpi / 96);
