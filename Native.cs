@@ -33,6 +33,8 @@ internal static unsafe class Native
     public const uint WM_DROPFILES = 0x0233;
     public const uint WM_DPICHANGED = 0x02E0;
     public const uint WM_CLOSE = 0x0010;
+    public const uint WM_SYSKEYDOWN = 0x0104;
+    public const uint WM_SYSCHAR = 0x0106;
     public const uint WM_COMMAND = 0x0111;
     public const uint WM_INITMENUPOPUP = 0x0117;
     public const uint WM_APP = 0x8000;
@@ -84,6 +86,9 @@ internal static unsafe class Native
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int left, top, right, bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SIZE { public int cx, cy; }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MSG
@@ -214,6 +219,7 @@ internal static unsafe class Native
     [DllImport("gdi32", ExactSpelling = true)] public static extern uint SetBkColor(nint hdc, uint color);
     [DllImport("gdi32", ExactSpelling = true)] public static extern int ExtTextOutW(nint hdc, int x, int y, uint options, RECT* rect, char* text, uint count, int* dx);
     [DllImport("gdi32", ExactSpelling = true)] public static extern int GetTextMetricsW(nint hdc, TEXTMETRICW* tm);
+    [DllImport("gdi32", ExactSpelling = true)] public static extern int GetTextExtentExPointW(nint hdc, char* text, int count, int maxExtent, int* fit, int* dx, SIZE* size);
 
     // shell32 / comdlg32 / kernel32
     [DllImport("shell32", ExactSpelling = true)] public static extern uint DragQueryFileW(nint drop, uint index, char* file, uint size);

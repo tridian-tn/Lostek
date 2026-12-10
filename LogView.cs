@@ -9,6 +9,11 @@ namespace Lostek;
 /// line number, so it never has to count the lines in the file. The scroll bar maps straight
 /// onto byte offsets for the same reason.
 /// </summary>
+/// <remarks>
+/// With wrapping on, one line can take several rows, so the position also says how many of the
+/// top line's rows are scrolled off the top. Rows are only ever worked out for the lines near
+/// what's on screen, never for the whole file.
+/// </remarks>
 internal sealed unsafe class LogView
 {
     private const int ScrollRange = 1 << 20;
@@ -32,6 +37,8 @@ internal sealed unsafe class LogView
     private nint _hwnd;
     private uint _dpi = 96;
     private nint _font;
+    private nint _measureDc;
+    private int _averageCharWidth = 8;
     private int _lineHeight = 16;
     private int _width;
     private int _height;
@@ -40,12 +47,25 @@ internal sealed unsafe class LogView
 
     private LogFile? _file;
     private long _top;
+    private int _topRow;
     private bool _follow = true;
     private long _visibleBytes;
     private uint _scrollPage;
     private string? _title;
 
-    private int VisibleLines => Math.Max(1, _height / _lineHeight);
+    private int VisibleRows => Math.Max(1, _height / _lineHeight);
+
+    private bool Wrap => _settings.Values.Wrap;
+
+    /// <summary>
+    /// Gets or sets where the view is: the top line's start, and how many of its rows are above the
+    /// window. The row is always 0 with wrapping off.
+    /// </summary>
+    private (long Line, int Row) Position
+    {
+        get => (_top, _topRow);
+        set => (_top, _topRow) = value;
+    }
 
     public void Attach(nint hwnd)
     {
@@ -79,7 +99,7 @@ internal sealed unsafe class LogView
         _file?.Dispose();
         _file = file;
         _follow = true;
-        _top = TailTop();
+        Position = TailPosition();
         Changed();
     }
 
@@ -100,8 +120,8 @@ internal sealed unsafe class LogView
             long after = _file.Refresh();
             if (!rotated && after == before) return;
 
-            if (_follow) _top = TailTop();
-            else if (rotated || after < before) _top = 0;
+            if (_follow) Position = TailPosition();
+            else if (rotated || after < before) Position = (0, 0);
         }
         catch (IOException)
         {
@@ -115,7 +135,7 @@ internal sealed unsafe class LogView
     {
         _width = width;
         _height = height;
-        if (_follow) _top = TailTop();
+        KeepPosition();
         Changed();
     }
 
@@ -131,9 +151,34 @@ internal sealed unsafe class LogView
     private void Relayout()
     {
         CreateFont();
-        if (_follow) _top = TailTop();
+        KeepPosition();
         Changed();
     }
+
+    /// <summary>
+    /// Puts the view back where it should be after the rows have changed shape (a resize, a new
+    /// font, wrapping turned on or off): on the tail if following, and otherwise on the same line,
+    /// no further into it than it now has rows.
+    /// </summary>
+    private void KeepPosition()
+    {
+        if (_follow) Position = TailPosition();
+        else _topRow = Math.Min(_topRow, RowsAt(_top) - 1);
+    }
+
+    /// <summary>
+    /// Turns wrapping on or off, and saves the choice in the settings file.
+    /// </summary>
+    public void ToggleWrap()
+    {
+        _settings.SetWrap(!Wrap);
+        Relayout();
+    }
+
+    /// <summary>
+    /// Gets whether long lines are wrapped.
+    /// </summary>
+    public bool IsWrapping => Wrap;
 
     /// <summary>
     /// Handles a key press.
@@ -147,8 +192,8 @@ internal sealed unsafe class LogView
         {
             case VK_UP: ScrollBy(-1); return true;
             case VK_DOWN: ScrollBy(1); return true;
-            case VK_PRIOR: ScrollBy(-Math.Max(1, VisibleLines - 1)); return true;
-            case VK_NEXT: ScrollBy(Math.Max(1, VisibleLines - 1)); return true;
+            case VK_PRIOR: ScrollBy(-Math.Max(1, VisibleRows - 1)); return true;
+            case VK_NEXT: ScrollBy(Math.Max(1, VisibleRows - 1)); return true;
             case VK_HOME: GoTop(); return true;
             case VK_END: GoTail(); return true;
             case 'O' when control: ShowOpenDialog(); return true;
@@ -173,8 +218,8 @@ internal sealed unsafe class LogView
         {
             case SB_LINEUP: ScrollBy(-1); break;
             case SB_LINEDOWN: ScrollBy(1); break;
-            case SB_PAGEUP: ScrollBy(-Math.Max(1, VisibleLines - 1)); break;
-            case SB_PAGEDOWN: ScrollBy(Math.Max(1, VisibleLines - 1)); break;
+            case SB_PAGEUP: ScrollBy(-Math.Max(1, VisibleRows - 1)); break;
+            case SB_PAGEDOWN: ScrollBy(Math.Max(1, VisibleRows - 1)); break;
             case SB_TOP: GoTop(); break;
             case SB_BOTTOM: GoTail(); break;
             case SB_THUMBTRACK:
@@ -243,13 +288,14 @@ internal sealed unsafe class LogView
         int unit = file.UnitSize;
         int y = 0;
         int position = 0;
+        int skipRows = _topRow;
         while (y < _height && position < read)
         {
             int newline = file.IndexOfNewline(data[position..]);
             int end = newline < 0 ? read : position + newline;
 
-            DrawLine(dc, y, data[position..end]);
-            y += _lineHeight;
+            y = DrawLine(dc, y, data[position..end], skipRows);
+            skipRows = 0;
             position = newline < 0 ? read : end + unit;
         }
 
@@ -257,7 +303,15 @@ internal sealed unsafe class LogView
         return y;
     }
 
-    private void DrawLine(nint dc, int y, ReadOnlySpan<byte> bytes)
+    /// <summary>
+    /// Draws one line, as one row or, wrapping, as many as it takes.
+    /// </summary>
+    /// <param name="dc">Where to draw</param>
+    /// <param name="y">Where the line's first drawn row goes</param>
+    /// <param name="bytes">The line's bytes, without its newline</param>
+    /// <param name="skipRows">How many of its rows are scrolled off the top</param>
+    /// <returns>Where the next line goes</returns>
+    private int DrawLine(nint dc, int y, ReadOnlySpan<byte> bytes, int skipRows)
     {
         var line = Decode(bytes);
 
@@ -275,11 +329,92 @@ internal sealed unsafe class LogView
         int count = ExpandTabs(line);
         SetTextColor(dc, fore);
         SetBkColor(dc, back);
-        var rect = new RECT { left = 0, top = y, right = _width, bottom = y + _lineHeight };
-        fixed (char* text = _expanded)
+
+        var text = _expanded.AsSpan(0, count);
+        int offset = _settings.Values.TextOffset;
+        int start = 0;
+        int row = 0;
+        fixed (char* chars = _expanded)
         {
-            ExtTextOutW(dc, Margin, y + _settings.Values.TextOffset, ETO_OPAQUE | ETO_CLIPPED, &rect, text, (uint)count, null);
+            do
+            {
+                int end = Wrap ? Wrapping.RowEnd(text, start, Fit(text, start)) : count;
+                if (row++ >= skipRows)
+                {
+                    var rect = new RECT { left = 0, top = y, right = _width, bottom = y + _lineHeight };
+                    ExtTextOutW(dc, Margin, y + offset, ETO_OPAQUE | ETO_CLIPPED, &rect, chars + start, (uint)(end - start), null);
+                    y += _lineHeight;
+                }
+
+                start = end;
+            }
+            while (start < count && y < _height);
         }
+
+        return y;
+    }
+
+    /// <summary>
+    /// Works out how many characters from <paramref name="start"/> fit across the window, measured
+    /// with the real font, so a proportional one wraps in the right place too.
+    /// </summary>
+    /// <param name="text">The line, tabs expanded</param>
+    /// <param name="start">Where the row starts</param>
+    /// <returns>How many characters fit</returns>
+    private int Fit(ReadOnlySpan<char> text, int start)
+    {
+        int width = Math.Max(1, _width - 2 * Margin);
+
+        // No row holds more than this, even of the narrowest characters, so there's no need to
+        // measure the rest of a long line every row.
+        int most = Math.Min(text.Length - start, width / Math.Max(1, _averageCharWidth / 3) + 1);
+
+        int fit;
+        SIZE size;
+        fixed (char* chars = text)
+        {
+            GetTextExtentExPointW(_measureDc, chars + start, most, width, &fit, null, &size);
+        }
+
+        return fit;
+    }
+
+    /// <summary>
+    /// Counts the rows the line starting at <paramref name="lineStart"/> takes. Always 1 with
+    /// wrapping off. Uses the same buffers as painting, so it mustn't be called while painting.
+    /// </summary>
+    /// <param name="lineStart">The start of a line</param>
+    /// <returns>How many rows it takes</returns>
+    private int RowsAt(long lineStart)
+    {
+        if (!Wrap || _file is null) return 1;
+
+        int read;
+        try
+        {
+            // Lines past this are cut short for display anyway, so there's no need to read more.
+            read = _file.Read(lineStart, _view.AsSpan(0, MaxLineBytes + 4));
+        }
+        catch (IOException)
+        {
+            return 1;
+        }
+
+        var bytes = _view.AsSpan(0, read);
+        int newline = _file.IndexOfNewline(bytes);
+        if (newline >= 0) bytes = bytes[..newline];
+
+        var text = _expanded.AsSpan(0, ExpandTabs(Decode(bytes)));
+        int rows = 0;
+        int start = 0;
+        do
+        {
+            start = Wrapping.RowEnd(text, start, Fit(text, start));
+            rows++;
+        }
+        while (start < text.Length);
+
+        return rows;
     }
 
     private int DrawHint(nint dc)
@@ -365,27 +500,75 @@ internal sealed unsafe class LogView
         return column;
     }
 
-    private void ScrollBy(int lines)
+    /// <summary>
+    /// Scrolls by whole rows: lines with wrapping off, and rows within lines with it on.
+    /// </summary>
+    /// <param name="rows">How many rows, negative for up</param>
+    private void ScrollBy(int rows)
     {
-        if (_file is null || lines == 0) return;
+        if (_file is null || rows == 0) return;
 
-        if (lines < 0)
+        if (rows < 0)
         {
             _follow = false;
-            _top = _file.LinesBack(_top, -lines);
+            if (Wrap) RowsBack(-rows);
+            else _top = _file.LinesBack(_top, -rows);
         }
         else
         {
-            long tail = TailTop();
-            long next = _file.LinesForward(_top, lines);
-            _top = next < 0 || next >= tail ? tail : next;
+            var tail = TailPosition();
+            if (Wrap)
+            {
+                RowsForward(rows, tail);
+            }
+            else
+            {
+                long next = _file.LinesForward(_top, rows);
+                _top = next < 0 ? tail.Line : next;
+            }
+
+            if (!IsBefore(Position, tail)) Position = tail;
 
             // Scrolling down onto the last screenful picks the tail back up.
-            _follow = _top == tail;
+            _follow = Position == tail;
         }
 
         Changed();
     }
+
+    private void RowsBack(int rows)
+    {
+        for (int i = 0; i < rows; i++)
+        {
+            if (_topRow > 0)
+            {
+                _topRow--;
+                continue;
+            }
+
+            if (_top == 0) break;
+            _top = _file!.LinesBack(_top, 1);
+            _topRow = RowsAt(_top) - 1;
+        }
+    }
+
+    private void RowsForward(int rows, (long Line, int Row) tail)
+    {
+        for (int i = 0; i < rows && IsBefore(Position, tail); i++)
+        {
+            if (_topRow + 1 < RowsAt(_top))
+            {
+                _topRow++;
+                continue;
+            }
+
+            long next = _file!.LinesForward(_top, 1);
+            if (next < 0) break;
+            Position = (next, 0);
+        }
+    }
+
+    private static bool IsBefore((long Line, int Row) a, (long Line, int Row) b) => a.Line < b.Line || (a.Line == b.Line && a.Row < b.Row);
 
     /// <summary>
     /// Gets whether the view is following the end of the file.
@@ -395,7 +578,7 @@ internal sealed unsafe class LogView
     public void GoTop()
     {
         _follow = false;
-        _top = 0;
+        Position = (0, 0);
         Changed();
     }
 
@@ -417,7 +600,7 @@ internal sealed unsafe class LogView
     private void GoTail()
     {
         _follow = true;
-        _top = TailTop();
+        Position = TailPosition();
         Changed();
     }
 
@@ -426,13 +609,37 @@ internal sealed unsafe class LogView
         if (_file is null) return;
 
         long offset = (long)((double)scrollPosition / ScrollRange * _file.Length);
-        long tail = TailTop();
-        _top = Math.Min(_file.LineStartAt(offset), tail);
-        _follow = _top == tail;
+        var tail = TailPosition();
+        Position = (_file.LineStartAt(offset), 0);
+        if (!IsBefore(Position, tail)) Position = tail;
+        _follow = Position == tail;
         Changed();
     }
 
-    private long TailTop() => _file?.TailStart(VisibleLines) ?? 0;
+    /// <summary>
+    /// Works out where the view goes to show the end of the file, with the last row at the bottom
+    /// of the window.
+    /// </summary>
+    /// <returns>The top line and row</returns>
+    private (long Line, int Row) TailPosition()
+    {
+        if (_file is null) return (0, 0);
+
+        int rows = VisibleRows;
+        if (!Wrap) return (_file.TailStart(rows), 0);
+
+        // Back a line at a time from the last one, until there are enough rows to fill the window.
+        long line = _file.TailStart(1);
+        while (true)
+        {
+            int lineRows = RowsAt(line);
+            if (lineRows >= rows) return (line, lineRows - rows);
+
+            rows -= lineRows;
+            if (line == 0) return (0, 0);
+            line = _file.LinesBack(line, 1);
+        }
+    }
 
     private void Changed()
     {
@@ -532,24 +739,31 @@ internal sealed unsafe class LogView
         }
     }
 
+    /// <summary>
+    /// Makes the font from the settings, and selects it into the device context that wrapping
+    /// measures with. That DC lives as long as the view, so measuring a row costs no setup.
+    /// </summary>
     private void CreateFont()
     {
-        if (_font != 0) DeleteObject(_font);
-
         var settings = _settings.Values;
         int height = -(int)Math.Round(settings.FontSize * _dpi / 72);
+        nint font;
         fixed (char* face = settings.Font)
         {
-            _font = CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, face);
+            font = CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, face);
         }
 
-        nint dc = CreateCompatibleDC(0);
-        nint old = SelectObject(dc, _font);
+        // The new font goes into the DC before the old one's deleted: a font that's selected
+        // somewhere can't be.
+        if (_measureDc == 0) _measureDc = CreateCompatibleDC(0);
+        SelectObject(_measureDc, font);
+        if (_font != 0) DeleteObject(_font);
+        _font = font;
+
         TEXTMETRICW tm;
-        GetTextMetricsW(dc, &tm);
-        SelectObject(dc, old);
-        DeleteDC(dc);
+        GetTextMetricsW(_measureDc, &tm);
         _lineHeight = Math.Max(1, tm.tmHeight + settings.LineSpacing);
+        _averageCharWidth = Math.Max(1, tm.tmAveCharWidth);
     }
 
     private static string EncodingLabel(TextEncoding encoding) => encoding switch

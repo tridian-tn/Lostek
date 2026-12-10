@@ -10,9 +10,10 @@ namespace Lostek;
 /// <param name="LineSpacing">Pixels added between lines, which can be negative</param>
 /// <param name="TextOffset">Pixels the text is moved down within its line, which can be negative</param>
 /// <param name="TabWidth">The tab stop interval, in columns</param>
-internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth)
+/// <param name="Wrap">Whether long lines carry on onto the next row rather than being cut off</param>
+internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, bool Wrap)
 {
-    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4);
+    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, false);
 }
 
 /// <summary>
@@ -45,6 +46,10 @@ internal sealed class Settings : ConfigFile
 
         # Tab stops every this many columns (1 to 16).
         tab-width = 4
+
+        # Whether long lines wrap onto the next row (on or off). View > Wrap long lines
+        # (Alt+Z) changes this for you.
+        wrap = off
 
         """;
 
@@ -85,6 +90,54 @@ internal sealed class Settings : ConfigFile
         return values;
     }
 
+    /// <summary>
+    /// Turns wrapping on or off and saves it to the file, so the choice lasts. If the file can't be
+    /// written, it still changes for as long as Lostek's open.
+    /// </summary>
+    /// <param name="wrap">Whether to wrap</param>
+    public void SetWrap(bool wrap)
+    {
+        try
+        {
+            string text = File.Exists(Path) ? File.ReadAllText(Path) : DefaultText;
+            File.WriteAllText(Path, WithValue(text, "wrap", wrap ? "on" : "off"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Read-only, or held open by an editor; the in-memory change below still applies.
+        }
+
+        if (!ReloadIfChanged()) Values = Values with { Wrap = wrap };
+    }
+
+    /// <summary>
+    /// Sets one setting in settings text, leaving everything else (comments included) as it was.
+    /// The last line naming the setting is the one changed, because that's the one that counts;
+    /// if there isn't one, a line's added at the end.
+    /// </summary>
+    /// <param name="text">The file's contents</param>
+    /// <param name="name">The setting's name</param>
+    /// <param name="value">The value to give it</param>
+    /// <returns>The new contents</returns>
+    public static string WithValue(string text, string name, string value)
+    {
+        string[] lines = text.Split('\n');
+        // Windows line endings, unless the file's already using bare newlines.
+        string newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
+        for (int i = lines.Length - 1; i >= 0; i--)
+        {
+            string line = lines[i].Trim();
+            int equals = line.IndexOf('=');
+            if (line.StartsWith('#') || equals < 0 || !line[..equals].Trim().Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+
+            lines[i] = $"{name} = {value}" + (lines[i].EndsWith('\r') ? "\r" : "");
+            return string.Join('\n', lines);
+        }
+
+        string separator = text.Length == 0 || text.EndsWith('\n') ? "" : newline;
+        return $"{text}{separator}{name} = {value}{newline}";
+    }
+
     protected override void Apply(string text)
     {
         Values = Parse(text, out int badLines);
@@ -105,8 +158,25 @@ internal sealed class Settings : ConfigFile
         "line-spacing" when TryWhole(value, -10, 40, out int spacing) => values with { LineSpacing = spacing },
         "text-offset" when TryWhole(value, -10, 40, out int offset) => values with { TextOffset = offset },
         "tab-width" when TryWhole(value, 1, 16, out int width) => values with { TabWidth = width },
+        "wrap" when TrySwitch(value, out bool wrap) => values with { Wrap = wrap },
         _ => null,
     };
+
+    private static bool TrySwitch(string text, out bool value)
+    {
+        switch (text.ToLowerInvariant())
+        {
+            case "on" or "yes" or "true" or "1":
+                value = true;
+                return true;
+            case "off" or "no" or "false" or "0":
+                value = false;
+                return true;
+            default:
+                value = false;
+                return false;
+        }
+    }
 
     private static bool TryNumber(string text, double min, double max, out double value) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value >= min && value <= max;

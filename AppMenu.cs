@@ -19,6 +19,7 @@ internal static unsafe class AppMenu
     private const uint GoTopId = 201;
     private const uint EditRulesId = 202;
     private const uint EditSettingsId = 203;
+    private const uint WrapId = 204;
     private const uint CheckUpdatesId = 300;
     private const uint AboutId = 301;
 
@@ -37,6 +38,8 @@ internal static unsafe class AppMenu
         Append(_viewMenu, FollowId, "&Follow tail\tEnd");
         Append(_viewMenu, GoTopId, "Go to &top\tHome");
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
+        Append(_viewMenu, WrapId, "&Wrap long lines\tAlt+Z");
+        AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, EditRulesId, "Edit &highlight rules...\tCtrl+H");
         Append(_viewMenu, EditSettingsId, "Edit &settings...\tCtrl+,");
 
@@ -53,13 +56,17 @@ internal static unsafe class AppMenu
     }
 
     /// <summary>
-    /// Brings a menu up to date just before it opens, so Follow tail is ticked only while following.
+    /// Brings a menu up to date just before it opens, so Follow tail and Wrap long lines are
+    /// ticked only while they're on.
     /// </summary>
     /// <param name="menu">The menu about to open</param>
     /// <param name="view">The view, for its state</param>
     public static void OnInitMenuPopup(nint menu, LogView view)
     {
-        if (menu == _viewMenu) CheckMenuItem(menu, FollowId, view.Following ? MF_CHECKED : MF_UNCHECKED);
+        if (menu != _viewMenu) return;
+
+        CheckMenuItem(menu, FollowId, view.Following ? MF_CHECKED : MF_UNCHECKED);
+        CheckMenuItem(menu, WrapId, view.IsWrapping ? MF_CHECKED : MF_UNCHECKED);
     }
 
     /// <summary>
@@ -77,6 +84,7 @@ internal static unsafe class AppMenu
             case ExitId: PostMessageW(hwnd, WM_CLOSE, 0, 0); return true;
             case FollowId: view.ToggleFollow(); return true;
             case GoTopId: view.GoTop(); return true;
+            case WrapId: view.ToggleWrap(); return true;
             case EditRulesId: view.EditRules(); return true;
             case EditSettingsId: view.EditSettings(); return true;
             case CheckUpdatesId: StartUpdateCheck(hwnd); return true;

@@ -20,11 +20,12 @@ public class SettingsTests
             line-spacing=-2
             text-offset = -1
             tab-width = 8
+            wrap = On
             """;
 
         var values = Settings.Parse(text, out int badLines);
 
-        Assert.Equal(new SettingsValues("Cascadia Mono", 11.5, -2, -1, 8), values);
+        Assert.Equal(new SettingsValues("Cascadia Mono", 11.5, -2, -1, 8, true), values);
         Assert.Equal(0, badLines);
     }
 
@@ -46,6 +47,7 @@ public class SettingsTests
     [InlineData("text-offset = -11")]
     [InlineData("tab-width = 0")]
     [InlineData("tab-width = 4.5")]
+    [InlineData("wrap = sometimes")]
     [InlineData("colour = red")]
     [InlineData("tab-width 4")]
     public void Parse_UnreadableLines_AreCountedAndKeepTheDefault(string line)
@@ -69,6 +71,43 @@ public class SettingsTests
         {
             Thread.CurrentThread.CurrentCulture = before;
         }
+    }
+
+    [Fact]
+    public void WithValue_ChangesTheLineInPlaceAndKeepsTheRest()
+    {
+        const string text = "# a comment\r\nfont = Consolas\r\nwrap = off\r\ntab-width = 4\r\n";
+
+        string updated = Settings.WithValue(text, "wrap", "on");
+
+        Assert.Equal("# a comment\r\nfont = Consolas\r\nwrap = on\r\ntab-width = 4\r\n", updated);
+    }
+
+    [Fact]
+    public void WithValue_ChangesTheLastLineForTheSetting_BecauseThatsTheOneThatCounts()
+    {
+        string updated = Settings.WithValue("wrap = on\nWRAP=off\n", "wrap", "on");
+
+        Assert.Equal("wrap = on\nwrap = on\n", updated);
+        Assert.True(Settings.Parse(updated, out _).Wrap);
+    }
+
+    [Fact]
+    public void WithValue_IgnoresCommentsThatMentionTheSetting()
+    {
+        string updated = Settings.WithValue("# wrap = on is allowed\nfont = Consolas", "wrap", "on");
+
+        Assert.Equal("# wrap = on is allowed\nfont = Consolas\nwrap = on\n", updated);
+    }
+
+    [Theory]
+    [InlineData("", "wrap = on\r\n")]
+    [InlineData("font = Consolas\r\n", "font = Consolas\r\nwrap = on\r\n")]
+    [InlineData("font = Consolas", "font = Consolas\r\nwrap = on\r\n")]
+    [InlineData("font = Consolas\nfont-size = 10", "font = Consolas\nfont-size = 10\nwrap = on\n")]
+    public void WithValue_AddsTheSettingWhenItsMissing(string text, string expected)
+    {
+        Assert.Equal(expected, Settings.WithValue(text, "wrap", "on"));
     }
 
     [Fact]

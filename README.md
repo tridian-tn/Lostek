@@ -21,12 +21,13 @@ Neither needs .NET installed.
 
 - Up/Down, PgUp/PgDn, mouse wheel, Home/End
 - End (or scrolling to the bottom) follows the tail; scrolling up stops following
+- Alt+Z wraps long lines onto the next row, or stops wrapping them; the choice is saved
 - Ctrl+H opens the highlight rules, and Ctrl+, the settings, in your .txt editor; saving either applies the change straight away
 - Copes with the file being truncated, or renamed and recreated (log rotation), and never locks it
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-The menu bar has **File** (Open, Exit), **View** (Follow tail, Go to top, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The menu bar has **File** (Open, Exit), **View** (Follow tail, Go to top, Wrap long lines, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
 ## Settings and highlight rules
 
@@ -42,9 +43,10 @@ font-size = 10
 line-spacing = 0
 text-offset = 0
 tab-width = 4
+wrap = off
 ```
 
-`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns.
+`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `wrap` is `on` or `off`; Alt+Z sets it for you. Wrapped lines break after the last space that fits, or at the window's edge when there isn't one.
 
 ### Highlight rules
 

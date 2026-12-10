@@ -88,6 +88,12 @@ internal static unsafe class Program
             case WM_KEYDOWN:
                 if (View.OnKey((int)wParam)) return 0;
                 break;
+            case WM_SYSKEYDOWN when wParam == 'Z':
+                View.ToggleWrap();
+                return 0;
+            case WM_SYSCHAR when wParam is 'z' or 'Z':
+                // Swallowed: left to the default handler, Alt+Z would beep for a menu with no Z.
+                return 0;
             case WM_DROPFILES:
                 View.OnDrop(wParam);
                 return 0;
