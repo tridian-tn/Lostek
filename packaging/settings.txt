@@ -25,3 +25,7 @@ wrap = off
 
 # Which side of the window the tabs go on: top, bottom, left or right.
 tabs = top
+
+# Whether to reopen the tabs that were open last time (on or off). Starting Lostek
+# with files to open skips this, and leaves the saved tabs as they were.
+restore-session = on

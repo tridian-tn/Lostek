@@ -1,0 +1,80 @@
+namespace Lostek.Tests;
+
+public sealed class SessionTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "lostek-session-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+    }
+
+    [Fact]
+    public void Format_ThenParse_GivesTheSameSession()
+    {
+        var state = new SessionState([@"C:\logs\app.log", @"D:\some folder\web server.log"], 1);
+
+        Assert.Equal(state, Session.Parse(Session.Format(state)));
+    }
+
+    [Fact]
+    public void Format_WritesOneTabPerLineThenTheActiveOne()
+    {
+        string text = Session.Format(new SessionState([@"C:\a.log", @"C:\b.log"], 0));
+
+        Assert.EndsWith("tab = C:\\a.log\r\ntab = C:\\b.log\r\nactive = 0\r\n", text);
+    }
+
+    [Fact]
+    public void Parse_NoTabs_IsEmpty()
+    {
+        Assert.Same(SessionState.Empty, Session.Parse("# nothing open\r\n\r\nactive = 0\r\n"));
+    }
+
+    [Theory]
+    [InlineData("tab = C:\\a.log\ntab = C:\\b.log\nactive = 7\n")]
+    [InlineData("tab = C:\\a.log\ntab = C:\\b.log\nactive = lots\n")]
+    [InlineData("tab = C:\\a.log\ntab = C:\\b.log\n")]
+    public void Parse_AnActiveTabThatsMissingOrOutOfRange_FallsBackToTheLast(string text)
+    {
+        Assert.Equal(1, Session.Parse(text).Active);
+    }
+
+    [Fact]
+    public void Parse_SkipsLinesItDoesntKnow()
+    {
+        var state = Session.Parse("tab = C:\\a.log\nwindow = maximised\nnonsense\ntab =\n");
+
+        Assert.Equal([@"C:\a.log"], state.Paths);
+    }
+
+    [Fact]
+    public void Save_ThenLoad_RoundTripsThroughTheFile()
+    {
+        string path = Path.Combine(_folder, Session.FileName);
+        var state = new SessionState([@"C:\a.log"], 0);
+
+        Session.Save(path, state);
+
+        Assert.Equal(state, Session.Load(path));
+    }
+
+    [Fact]
+    public void Save_TheSameSessionAgain_LeavesTheFileAlone()
+    {
+        string path = Path.Combine(_folder, Session.FileName);
+        var state = new SessionState([@"C:\a.log", @"C:\b.log"], 1);
+        Session.Save(path, state);
+        File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        Session.Save(path, new SessionState([@"C:\A.LOG", @"C:\b.log"], 1));
+
+        Assert.Equal(new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc), File.GetLastWriteTimeUtc(path));
+    }
+
+    [Fact]
+    public void Load_NoFile_IsEmpty()
+    {
+        Assert.Same(SessionState.Empty, Session.Load(Path.Combine(_folder, "nothing-here.txt")));
+    }
+}

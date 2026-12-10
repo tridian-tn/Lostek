@@ -21,6 +21,7 @@ Neither needs .NET installed.
 
 - Every tab keeps watching its file. A background tab whose file changes gets an orange dot until you look at it, and one whose file has gone (deleted, or mid-rotation) says "(missing)"
 - Ctrl+Tab and Ctrl+Shift+Tab (or Ctrl+PgDn and Ctrl+PgUp) move between tabs; Ctrl+W, middle-click or the × closes one
+- The tabs you have open are saved as you go, and reopened next time. Starting Lostek with files to open is a one-off: it opens just those, and leaves the saved tabs alone
 - Up/Down, PgUp/PgDn, mouse wheel, Home/End
 - End (or scrolling to the bottom) follows the tail; scrolling up stops following
 - Alt+Z wraps long lines onto the next row, or stops wrapping them; the choice is saved
@@ -47,9 +48,10 @@ text-offset = 0
 tab-width = 4
 wrap = off
 tabs = top
+restore-session = on
 ```
 
-`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `wrap` is `on` or `off`; Alt+Z sets it for you. Wrapped lines break after the last space that fits, or at the window's edge when there isn't one. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column.
+`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `wrap` is `on` or `off`; Alt+Z sets it for you. Wrapped lines break after the last space that fits, or at the window's edge when there isn't one. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other two files.
 
 ### Highlight rules
 

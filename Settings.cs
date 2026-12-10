@@ -12,9 +12,10 @@ namespace Lostek;
 /// <param name="TabWidth">The tab stop interval, in columns</param>
 /// <param name="Wrap">Whether long lines carry on onto the next row rather than being cut off</param>
 /// <param name="Tabs">Which side of the window the tabs go on</param>
-internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, bool Wrap, TabPosition Tabs)
+/// <param name="RestoreSession">Whether to reopen the last tabs at start, and keep them saved as they change</param>
+internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, bool Wrap, TabPosition Tabs, bool RestoreSession)
 {
-    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, false, TabPosition.Top);
+    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, false, TabPosition.Top, true);
 }
 
 /// <summary>
@@ -54,6 +55,10 @@ internal sealed class Settings : ConfigFile
 
         # Which side of the window the tabs go on: top, bottom, left or right.
         tabs = top
+
+        # Whether to reopen the tabs that were open last time (on or off). Starting Lostek
+        # with files to open skips this, and leaves the saved tabs as they were.
+        restore-session = on
 
         """;
 
@@ -164,6 +169,7 @@ internal sealed class Settings : ConfigFile
         "tab-width" when TryWhole(value, 1, 16, out int width) => values with { TabWidth = width },
         "wrap" when TrySwitch(value, out bool wrap) => values with { Wrap = wrap },
         "tabs" when TryPosition(value, out var position) => values with { Tabs = position },
+        "restore-session" when TrySwitch(value, out bool restore) => values with { RestoreSession = restore },
         _ => null,
     };
 

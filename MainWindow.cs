@@ -25,6 +25,17 @@ internal static unsafe class MainWindow
     private static int _active = -1;
     private static string? _title;
 
+    /// <summary>
+    /// Whether this run was started with files to open. If so, it's a one-off: the saved session
+    /// isn't reopened, and isn't overwritten by these tabs either.
+    /// </summary>
+    private static bool _startedWithFiles;
+
+    /// <summary>
+    /// Whether the saved session's being reopened, during which there's nothing new to save.
+    /// </summary>
+    private static bool _restoring;
+
     private static LogView? Active => _active >= 0 ? Tabs[_active] : null;
 
     /// <summary>
@@ -37,7 +48,8 @@ internal static unsafe class MainWindow
     public static bool HasTabs => Tabs.Count > 0;
 
     /// <summary>
-    /// Creates the windows, opens any files named on the command line, and runs until the window closes.
+    /// Creates the windows, opens the files named on the command line or else reopens the last
+    /// session's tabs, and runs until the window closes.
     /// </summary>
     /// <param name="args">The command line: files to open, each in a tab</param>
     /// <returns>The exit code</returns>
@@ -88,7 +100,10 @@ internal static unsafe class MainWindow
         Strip.SetDpi(Workspace.Dpi);
         AppMenu.Add(_frame);
 
-        Open(args);
+        _startedWithFiles = args.Length > 0;
+        if (_startedWithFiles) Open(args);
+        else if (Workspace.Settings.Values.RestoreSession) Restore();
+
         Layout();
         UpdateTitle();
         ShowWindow(_frame, SW_SHOWDEFAULT);
@@ -110,7 +125,8 @@ internal static unsafe class MainWindow
     /// switched to rather than opened twice.
     /// </summary>
     /// <param name="paths">The files to open</param>
-    public static void Open(IEnumerable<string> paths)
+    /// <param name="quiet">Skip a file that can't be opened rather than saying so, as when reopening a session</param>
+    public static void Open(IEnumerable<string> paths, bool quiet = false)
     {
         int show = -1;
         foreach (string path in paths)
@@ -122,7 +138,7 @@ internal static unsafe class MainWindow
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
             {
-                ShowError($"Can't open {path}\n\n{e.Message}");
+                if (!quiet) ShowError($"Can't open {path}\n\n{e.Message}");
                 continue;
             }
 
@@ -140,7 +156,7 @@ internal static unsafe class MainWindow
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                ShowError($"Can't open {full}\n\n{e.Message}");
+                if (!quiet) ShowError($"Can't open {full}\n\n{e.Message}");
                 continue;
             }
 
@@ -343,6 +359,40 @@ internal static unsafe class MainWindow
         Tabs[index].Activate();
         UpdateTitle();
         InvalidateStrip();
+        SaveSession();
+    }
+
+    /// <summary>
+    /// Reopens the tabs that were open last time, showing the one that was on show. A file that's
+    /// gone since is left out without a fuss.
+    /// </summary>
+    private static void Restore()
+    {
+        var session = Session.Load(Session.DefaultPath);
+        if (session.Paths.Count == 0) return;
+
+        _restoring = true;
+        try
+        {
+            Open(session.Paths, quiet: true);
+            string shown = session.Paths[session.Active];
+            int index = Tabs.FindIndex(tab => tab.Path.Equals(shown, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0) Select(index);
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    /// <summary>
+    /// Saves the open tabs as the session, if that's turned on and this isn't a run started with
+    /// files of its own. Called whenever the tabs change, so it's up to date however Lostek ends.
+    /// </summary>
+    private static void SaveSession()
+    {
+        if (_startedWithFiles || _restoring || !Workspace.Settings.Values.RestoreSession) return;
+        Session.Save(Session.DefaultPath, new SessionState(Tabs.Select(tab => tab.Path).ToList(), _active));
     }
 
     private static void Close(int index)
@@ -353,6 +403,7 @@ internal static unsafe class MainWindow
         if (Tabs.Count == 0)
         {
             _active = -1;
+            SaveSession();
             var none = new SCROLLINFO { cbSize = (uint)sizeof(SCROLLINFO), fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL };
             SetScrollInfo(_view, SB_VERT, &none, 1);
             Layout();
@@ -405,6 +456,9 @@ internal static unsafe class MainWindow
         foreach (var tab in Tabs) tab.Relayout();
         UpdateTitle();
         InvalidateRect(_view, null, 0);
+
+        // In case restoring the session has just been turned on.
+        SaveSession();
     }
 
     /// <summary>
