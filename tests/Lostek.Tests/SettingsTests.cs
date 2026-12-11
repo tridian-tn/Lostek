@@ -153,10 +153,30 @@ public sealed class SettingsWriteTests : IDisposable
         Assert.Empty(Settings.Changes(before, before));
     }
 
+    [Theory]
+    [InlineData("language = en-US", "en-US")]
+    [InlineData("language = auto", "auto")]
+    [InlineData("language = zh-Hant-TW", "zh-Hant-TW")]
+    public void Parse_ReadsTheLanguage(string line, string expected)
+    {
+        Assert.Equal(expected, Settings.Parse(line, out int bad).Language);
+        Assert.Equal(0, bad);
+    }
+
+    [Theory]
+    [InlineData("language = english")]
+    [InlineData("language = en_US")]
+    [InlineData("language = ")]
+    public void Parse_CountsALanguageItCantRead(string line)
+    {
+        Assert.Equal("auto", Settings.Parse(line, out int bad).Language);
+        Assert.Equal(1, bad);
+    }
+
     [Fact]
     public void Changes_ReadBackAsTheValuesWanted()
     {
-        var wanted = SettingsValues.Defaults with { Font = "Cascadia Mono", FontSize = 11.25, TextOffset = 3, TabWidth = 8, Tabs = TabPosition.Right, RestoreSession = false };
+        var wanted = SettingsValues.Defaults with { Font = "Cascadia Mono", FontSize = 11.25, TextOffset = 3, TabWidth = 8, Language = "en-US", Tabs = TabPosition.Right, RestoreSession = false };
         string text = Settings.DefaultText;
         foreach (var (name, value) in Settings.Changes(SettingsValues.Defaults, wanted)) text = Settings.WithValue(text, name, value);
 

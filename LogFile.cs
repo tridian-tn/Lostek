@@ -49,7 +49,7 @@ internal static class TextEncodings
     {
         TextEncoding.Utf16LittleEndian => "UTF-16 LE",
         TextEncoding.Utf16BigEndian => "UTF-16 BE",
-        _ => "UTF-8 or ANSI",
+        _ => Strings.EncodingUtf8OrAnsi,
     };
 }
 

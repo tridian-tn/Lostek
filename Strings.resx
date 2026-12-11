@@ -1,0 +1,821 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lostek's interface text, in British English. Each translation is a Strings.<language>.resx
+     beside this one, holding the same names; a name it leaves out keeps this text. {0}, {1} and
+     so on are filled in as the comment says, and & in a menu item marks the letter that picks it. -->
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="MenuOpen" xml:space="preserve">
+    <value>&amp;Open...	Ctrl+O</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuCloseTab" xml:space="preserve">
+    <value>&amp;Close tab	Ctrl+W</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuOpenSession" xml:space="preserve">
+    <value>Open &amp;session</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuSaveSessionAs" xml:space="preserve">
+    <value>Save session &amp;as...</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuExportSettings" xml:space="preserve">
+    <value>Export se&amp;ttings...</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuImportSettings" xml:space="preserve">
+    <value>&amp;Import settings...</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuResetSettings" xml:space="preserve">
+    <value>&amp;Reset settings...</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuExit" xml:space="preserve">
+    <value>E&amp;xit	Alt+F4</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuFollowTail" xml:space="preserve">
+    <value>&amp;Follow tail	End</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuGoToTop" xml:space="preserve">
+    <value>Go to &amp;top	Home</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuNextTab" xml:space="preserve">
+    <value>&amp;Next tab	Ctrl+Tab</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuPreviousTab" xml:space="preserve">
+    <value>&amp;Previous tab	Ctrl+Shift+Tab</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuWrap" xml:space="preserve">
+    <value>&amp;Wrap long lines	Alt+Z</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuFilterPane" xml:space="preserve">
+    <value>F&amp;ilter pane	Ctrl+L</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuDetectEncoding" xml:space="preserve">
+    <value>&amp;Detect automatically</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuEncoding" xml:space="preserve">
+    <value>&amp;Encoding</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuHighlighting" xml:space="preserve">
+    <value>&amp;Highlighting...	Ctrl+H</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuSettings" xml:space="preserve">
+    <value>&amp;Settings...	Ctrl+,</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuFind" xml:space="preserve">
+    <value>&amp;Find...	Ctrl+F</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuFindNext" xml:space="preserve">
+    <value>Find &amp;next	F3</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuFindPrevious" xml:space="preserve">
+    <value>Find &amp;previous	Shift+F3</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuSavedSearches" xml:space="preserve">
+    <value>Saved &amp;searches</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuCheckForUpdates" xml:space="preserve">
+    <value>&amp;Check for updates...</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuAbout" xml:space="preserve">
+    <value>&amp;About Lostek</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuFile" xml:space="preserve">
+    <value>&amp;File</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuEdit" xml:space="preserve">
+    <value>&amp;Edit</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuView" xml:space="preserve">
+    <value>&amp;View</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuHelp" xml:space="preserve">
+    <value>&amp;Help</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuCopy" xml:space="preserve">
+    <value>&amp;Copy	Ctrl+C</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuSelectAll" xml:space="preserve">
+    <value>Select &amp;all	Ctrl+A</value>
+    <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
+  </data>
+  <data name="MenuNoSavedSearches" xml:space="preserve">
+    <value>No saved searches</value>
+  </data>
+  <data name="MenuSaveThisSearch" xml:space="preserve">
+    <value>Sa&amp;ve this search</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuEditSavedSearches" xml:space="preserve">
+    <value>&amp;Edit saved searches...</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuNoSavedSessions" xml:space="preserve">
+    <value>No saved sessions</value>
+  </data>
+  <data name="MenuBrowse" xml:space="preserve">
+    <value>&amp;Browse...</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuExportFilterResults" xml:space="preserve">
+    <value>&amp;Export filter results...</value>
+    <comment>A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="AboutText" xml:space="preserve">
+    <value>Lostek {0}
+
+A small, fast log tailer for Windows.
+
+{1}</value>
+    <comment>The About box. {0} is the version, such as v0.1.0, and {1} the project's web address</comment>
+  </data>
+  <data name="CantOpen" xml:space="preserve">
+    <value>Can't open {0}
+
+{1}</value>
+    <comment>{0} is the file, and {1} why, such as "It isn't there."</comment>
+  </data>
+  <data name="FileTypeLogFiles" xml:space="preserve">
+    <value>Log files</value>
+    <comment>In the Open dialog's list of file types</comment>
+  </data>
+  <data name="FileTypeAllFiles" xml:space="preserve">
+    <value>All files</value>
+    <comment>In the file dialogs' lists of file types</comment>
+  </data>
+  <data name="NoSessionAt" xml:space="preserve">
+    <value>There's no session at {0}</value>
+    <comment>{0} is the session file</comment>
+  </data>
+  <data name="NoTabsInSession" xml:space="preserve">
+    <value>There are no tabs in {0} that Lostek can read, so the tabs you have open are staying as they are.</value>
+    <comment>{0} is the session file</comment>
+  </data>
+  <data name="SessionFilesFailed" xml:space="preserve">
+    <value>Some of this session's files couldn't be opened:
+
+{0}</value>
+    <comment>{0} is the list of files, one a line, each with why</comment>
+  </data>
+  <data name="CantSaveSession" xml:space="preserve">
+    <value>Can't save the session to {0}
+
+{1}</value>
+    <comment>{0} is the file, and {1} why</comment>
+  </data>
+  <data name="SelectionTooBig" xml:space="preserve">
+    <value>The selection's too big to copy: the most is {0} million characters.</value>
+  </data>
+  <data name="ClipboardBusy" xml:space="preserve">
+    <value>Couldn't put the text on the clipboard. Another program may be holding it; try again.</value>
+  </data>
+  <data name="ExportChosenLines" xml:space="preserve">
+    <value>Export the {0:N0} chosen lines</value>
+    <comment>The Export dialog's title. There are always two or more</comment>
+  </data>
+  <data name="ExportAllLinesOne" xml:space="preserve">
+    <value>Export the 1 line</value>
+    <comment>The Export dialog's title, for one line</comment>
+  </data>
+  <data name="ExportAllLinesOther" xml:space="preserve">
+    <value>Export all {0:N0} lines</value>
+    <comment>The Export dialog's title, for more than one line</comment>
+  </data>
+  <data name="ExportOntoOpenFile" xml:space="preserve">
+    <value>{0} is open in Lostek. Export to another file, so it isn't overwritten.</value>
+    <comment>{0} is the file</comment>
+  </data>
+  <data name="CantExport" xml:space="preserve">
+    <value>Can't export to {0}
+
+{1}</value>
+    <comment>{0} is the file, and {1} why</comment>
+  </data>
+  <data name="SettingsExportFileName" xml:space="preserve">
+    <value>Lostek settings.txt</value>
+    <comment>The file name the Export settings dialog suggests</comment>
+  </data>
+  <data name="ExportSettingsTitle" xml:space="preserve">
+    <value>Export settings</value>
+    <comment>A dialog's title</comment>
+  </data>
+  <data name="ImportSettingsTitle" xml:space="preserve">
+    <value>Import settings</value>
+    <comment>A dialog's title</comment>
+  </data>
+  <data name="CantExportSettings" xml:space="preserve">
+    <value>Can't export the settings to {0}
+
+{1}</value>
+    <comment>{0} is the file, and {1} why</comment>
+  </data>
+  <data name="NotAnExportTooBig" xml:space="preserve">
+    <value>{0} isn't a Lostek settings export: it's too big to be one ({1}).</value>
+    <comment>{0} is the file, and {1} its size, such as 300 MB</comment>
+  </data>
+  <data name="NotAnExportNotText" xml:space="preserve">
+    <value>{0} isn't a Lostek settings export: it isn't a text file.</value>
+    <comment>{0} is the file</comment>
+  </data>
+  <data name="CantRead" xml:space="preserve">
+    <value>Can't read {0}
+
+{1}</value>
+    <comment>{0} is the file, and {1} why</comment>
+  </data>
+  <data name="NotAnExport" xml:space="preserve">
+    <value>{0} isn't a Lostek settings export: it has none of {1} in it.</value>
+    <comment>{0} is the file, and {1} the names it looks for, such as [settings.txt], [highlight.txt]</comment>
+  </data>
+  <data name="ConfirmImport" xml:space="preserve">
+    <value>Are you sure you want to replace your {0} with the ones in {1}?
+
+The ones there now are kept beside them as .bak files, in {2}</value>
+    <comment>{0} lists the files, such as settings.txt, highlight.txt; {1} is the export, and {2} the folder</comment>
+  </data>
+  <data name="CantImport" xml:space="preserve">
+    <value>Can't import all the settings into {0}
+
+{1}</value>
+    <comment>{0} is the folder, and {1} why</comment>
+  </data>
+  <data name="ConfirmReset" xml:space="preserve">
+    <value>Are you sure you want to reset your settings, highlight rules and saved searches to their defaults?
+
+The ones there now are kept beside them as .bak files, in {0}</value>
+    <comment>{0} is the folder</comment>
+  </data>
+  <data name="CantReset" xml:space="preserve">
+    <value>Can't put all the settings back to their defaults in {0}
+
+{1}</value>
+    <comment>{0} is the folder, and {1} why</comment>
+  </data>
+  <data name="CantSaveSearch" xml:space="preserve">
+    <value>Can't save the search to {0}
+
+{1}</value>
+    <comment>{0} is the file, and {1} why</comment>
+  </data>
+  <data name="DefaultSessionName" xml:space="preserve">
+    <value>Session</value>
+    <comment>The name the Save session dialog suggests when no tab's open</comment>
+  </data>
+  <data name="SaveSessionTitle" xml:space="preserve">
+    <value>Save session as</value>
+    <comment>A dialog's title</comment>
+  </data>
+  <data name="OpenSessionTitle" xml:space="preserve">
+    <value>Open session</value>
+    <comment>A dialog's title</comment>
+  </data>
+  <data name="FileTypeSessions" xml:space="preserve">
+    <value>Lostek sessions</value>
+    <comment>In the session dialogs' lists of file types</comment>
+  </data>
+  <data name="FileTypeLinesAsTheyAre" xml:space="preserve">
+    <value>Lines as they are</value>
+    <comment>In the Export dialog's list of file types</comment>
+  </data>
+  <data name="FileTypeTable" xml:space="preserve">
+    <value>Line number, arrival time and line, tab-separated</value>
+    <comment>In the Export dialog's list of file types</comment>
+  </data>
+  <data name="FileTypeSettings" xml:space="preserve">
+    <value>Lostek settings</value>
+    <comment>In the settings dialogs' lists of file types</comment>
+  </data>
+  <data name="DropHint" xml:space="preserve">
+    <value>Drop log files here, or press Ctrl+O to open them.</value>
+    <comment>Shown in the empty window</comment>
+  </data>
+  <data name="FindSaved" xml:space="preserve">
+    <value>Saved ▾</value>
+    <comment>The Find bar's button for the saved searches</comment>
+  </data>
+  <data name="MatchCase" xml:space="preserve">
+    <value>Match case</value>
+  </data>
+  <data name="FindRegex" xml:space="preserve">
+    <value>Regex</value>
+    <comment>A Find bar toggle: the text is a regular expression</comment>
+  </data>
+  <data name="FindFilter" xml:space="preserve">
+    <value>Filter</value>
+    <comment>A Find bar toggle: show the filter pane</comment>
+  </data>
+  <data name="FindPrevious" xml:space="preserve">
+    <value>Previous</value>
+  </data>
+  <data name="FindNext" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <data name="FindNotFound" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="FindWentRoundToTop" xml:space="preserve">
+    <value>Went round to the top</value>
+  </data>
+  <data name="FindWentRoundToBottom" xml:space="preserve">
+    <value>Went round to the bottom</value>
+  </data>
+  <data name="FindSearching" xml:space="preserve">
+    <value>Searching... {0}%</value>
+    <comment>{0} is how far it's got</comment>
+  </data>
+  <data name="FilterExclude" xml:space="preserve">
+    <value>Exclude</value>
+    <comment>A toggle: list the lines that don't match</comment>
+  </data>
+  <data name="FilterNeedsPattern" xml:space="preserve">
+    <value>Type in the Find bar (Ctrl+F) to filter the lines</value>
+  </data>
+  <data name="FilterNeedsFile" xml:space="preserve">
+    <value>Open a file to filter it</value>
+  </data>
+  <data name="FilterMatchingOne" xml:space="preserve">
+    <value>1 line matching "{1}"</value>
+    <comment>{1} is what's looked for</comment>
+  </data>
+  <data name="FilterMatchingOther" xml:space="preserve">
+    <value>{0:N0} lines matching "{1}"</value>
+    <comment>{0} is how many, and {1} what's looked for</comment>
+  </data>
+  <data name="FilterNotMatchingOne" xml:space="preserve">
+    <value>1 line not matching "{1}"</value>
+    <comment>{1} is what's looked for</comment>
+  </data>
+  <data name="FilterNotMatchingOther" xml:space="preserve">
+    <value>{0:N0} lines not matching "{1}"</value>
+    <comment>{0} is how many, and {1} what's looked for</comment>
+  </data>
+  <data name="FilterScanning" xml:space="preserve">
+    <value>Filtering... {0}%: {1} so far</value>
+    <comment>{0} is how far it's got, and {1} such as "12 lines matching "error""</comment>
+  </data>
+  <data name="FilterShowingLast" xml:space="preserve">
+    <value>{0} (showing the last {1:N0})</value>
+    <comment>{0} is such as "120,000 lines matching "error"", and {1} how many are kept</comment>
+  </data>
+  <data name="UpdateUnreachable" xml:space="preserve">
+    <value>Couldn't reach the update check. Lostek {0} is what's running.</value>
+    <comment>{0} is the version, such as v0.1.0</comment>
+  </data>
+  <data name="UpdateNoReleases" xml:space="preserve">
+    <value>There are no Lostek releases yet. Lostek {0} is what's running.</value>
+    <comment>{0} is the version</comment>
+  </data>
+  <data name="UpdateLatest" xml:space="preserve">
+    <value>Lostek {0} is the latest.</value>
+    <comment>{0} is the version</comment>
+  </data>
+  <data name="UpdateAvailable" xml:space="preserve">
+    <value>Lostek {0} is available. You have {1}.
+
+Open the release page?</value>
+    <comment>{0} is the new version, and {1} the one running</comment>
+  </data>
+  <data name="TitleFollowing" xml:space="preserve">
+    <value> - following</value>
+    <comment>Added to the window's title while the tab follows its file's end</comment>
+  </data>
+  <data name="TitleMissing" xml:space="preserve">
+    <value> - missing</value>
+    <comment>Added to the window's title when the tab's file has gone</comment>
+  </data>
+  <data name="EncodingChosen" xml:space="preserve">
+    <value>, {0}, chosen</value>
+    <comment>Added to the file's size in the title when its encoding was picked from the menu. {0} is the encoding</comment>
+  </data>
+  <data name="SizeGigabytes" xml:space="preserve">
+    <value>{0} GB</value>
+    <comment>{0} is a number, such as 2.3</comment>
+  </data>
+  <data name="SizeMegabytes" xml:space="preserve">
+    <value>{0} MB</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="SizeKilobytes" xml:space="preserve">
+    <value>{0} KB</value>
+    <comment>{0} is a number</comment>
+  </data>
+  <data name="SizeBytesOne" xml:space="preserve">
+    <value>1 byte</value>
+  </data>
+  <data name="SizeBytesOther" xml:space="preserve">
+    <value>{0} bytes</value>
+    <comment>{0} is how many</comment>
+  </data>
+  <data name="ErrorNotThere" xml:space="preserve">
+    <value>It isn't there.</value>
+    <comment>Why a file couldn't be read or written</comment>
+  </data>
+  <data name="ErrorFolderNotThere" xml:space="preserve">
+    <value>Its folder isn't there.</value>
+    <comment>Why a file couldn't be read or written</comment>
+  </data>
+  <data name="ErrorAccessDenied" xml:space="preserve">
+    <value>Access is denied.</value>
+    <comment>Why a file couldn't be read or written</comment>
+  </data>
+  <data name="ErrorPathTooLong" xml:space="preserve">
+    <value>The path is too long.</value>
+    <comment>Why a file couldn't be read or written</comment>
+  </data>
+  <data name="ErrorInvalidPath" xml:space="preserve">
+    <value>That isn't a valid path.</value>
+    <comment>Why a file couldn't be read or written</comment>
+  </data>
+  <data name="ErrorSharing" xml:space="preserve">
+    <value>Another program has it open and won't share it.</value>
+    <comment>Why a file couldn't be read or written</comment>
+  </data>
+  <data name="ErrorDiskFull" xml:space="preserve">
+    <value>The disk is full.</value>
+    <comment>Why a file couldn't be read or written</comment>
+  </data>
+  <data name="ErrorNetwork" xml:space="preserve">
+    <value>The network location can't be reached.</value>
+    <comment>Why a file couldn't be read or written</comment>
+  </data>
+  <data name="ErrorWindows" xml:space="preserve">
+    <value>Windows error 0x{0:X8}.</value>
+    <comment>{0} is Windows' error number, shown in hex</comment>
+  </data>
+  <data name="ToolOpen" xml:space="preserve">
+    <value>Open...</value>
+    <comment>A toolbar button</comment>
+  </data>
+  <data name="ToolFollowTail" xml:space="preserve">
+    <value>Follow tail</value>
+    <comment>A toolbar toggle</comment>
+  </data>
+  <data name="ToolWrap" xml:space="preserve">
+    <value>Wrap</value>
+    <comment>A toolbar toggle</comment>
+  </data>
+  <data name="ToolHighlighting" xml:space="preserve">
+    <value>Highlighting...</value>
+    <comment>A toolbar button</comment>
+  </data>
+  <data name="TabMissing" xml:space="preserve">
+    <value>{0} (missing)</value>
+    <comment>A tab whose file has gone. {0} is the file's name</comment>
+  </data>
+  <data name="ConfigTooBig" xml:space="preserve">
+    <value>{0} is too big to be one of Lostek's files ({1}), so it's on its defaults</value>
+    <comment>In the title bar. {0} is the file's name, and {1} its size, such as 300 MB</comment>
+  </data>
+  <data name="ConfigNotText" xml:space="preserve">
+    <value>{0} isn't a text file, so it's on its defaults</value>
+    <comment>In the title bar. {0} is the file's name</comment>
+  </data>
+  <data name="ConfigBadLineOne" xml:space="preserve">
+    <value>{0} line {1} can't be read</value>
+    <comment>In the title bar. {0} is the file's name, and {1} the line's number</comment>
+  </data>
+  <data name="ConfigBadLinesOther" xml:space="preserve">
+    <value>{0} lines {1} can't be read</value>
+    <comment>In the title bar. {0} is the file's name, and {1} the lines' numbers, such as 3, 4, 6</comment>
+  </data>
+  <data name="ConfigBadLinesMore" xml:space="preserve">
+    <value>{0} lines {1} and {2:N0} more can't be read</value>
+    <comment>In the title bar. {0} is the file's name, {1} the first lines' numbers, such as 3, 4, 6, and {2} how many more there are</comment>
+  </data>
+  <data name="SearchesTooBig" xml:space="preserve">
+    <value>{0} is too big to be one of Lostek's files ({1}): put it right, or delete it to start again.</value>
+    <comment>{0} is the file's name, and {1} its size</comment>
+  </data>
+  <data name="SearchesNotText" xml:space="preserve">
+    <value>{0} isn't a text file: put it right, or delete it to start again.</value>
+    <comment>{0} is the file's name</comment>
+  </data>
+  <data name="RegexErrorAt" xml:space="preserve">
+    <value>{0} at character {1}</value>
+    <comment>A broken regex. {0} is what's wrong, such as "Unterminated bracket", and {1} where</comment>
+  </data>
+  <data name="ExportName" xml:space="preserve">
+    <value>{0} - {1}</value>
+    <comment>The file name an export suggests. {0} is the log's name, and {1} what was looked for</comment>
+  </data>
+  <data name="ExportNameExcluded" xml:space="preserve">
+    <value>{0} - not {1}</value>
+    <comment>The file name an export suggests, of the lines that don't match. {0} is the log's name, and {1} what was looked for</comment>
+  </data>
+  <data name="EncodingUtf8OrAnsi" xml:space="preserve">
+    <value>UTF-8 or ANSI</value>
+    <comment>In View &gt; Encoding</comment>
+  </data>
+  <data name="SettingsTitle" xml:space="preserve">
+    <value>Settings</value>
+    <comment>A window's title</comment>
+  </data>
+  <data name="SettingsFont" xml:space="preserve">
+    <value>Font:</value>
+  </data>
+  <data name="SettingsChoose" xml:space="preserve">
+    <value>Choose...</value>
+    <comment>Opens the font dialog</comment>
+  </data>
+  <data name="SettingsLineSpacing" xml:space="preserve">
+    <value>Line spacing:</value>
+  </data>
+  <data name="SettingsLineSpacingNote" xml:space="preserve">
+    <value>pixels added, -10 to 40</value>
+    <comment>Beside the line spacing box</comment>
+  </data>
+  <data name="SettingsTextOffset" xml:space="preserve">
+    <value>Text offset:</value>
+  </data>
+  <data name="SettingsTextOffsetNote" xml:space="preserve">
+    <value>pixels lower, -10 to 40</value>
+    <comment>Beside the text offset box</comment>
+  </data>
+  <data name="SettingsTabWidth" xml:space="preserve">
+    <value>Tab width:</value>
+  </data>
+  <data name="SettingsTabWidthNote" xml:space="preserve">
+    <value>columns, 1 to 16</value>
+    <comment>Beside the tab width box</comment>
+  </data>
+  <data name="SettingsTabs" xml:space="preserve">
+    <value>Tabs go along the:</value>
+    <comment>Before a list of Top, Bottom, Left side and Right side</comment>
+  </data>
+  <data name="TabsTop" xml:space="preserve">
+    <value>Top</value>
+    <comment>Where the tabs go</comment>
+  </data>
+  <data name="TabsBottom" xml:space="preserve">
+    <value>Bottom</value>
+    <comment>Where the tabs go</comment>
+  </data>
+  <data name="TabsLeft" xml:space="preserve">
+    <value>Left side</value>
+    <comment>Where the tabs go</comment>
+  </data>
+  <data name="TabsRight" xml:space="preserve">
+    <value>Right side</value>
+    <comment>Where the tabs go</comment>
+  </data>
+  <data name="SettingsShowToolbar" xml:space="preserve">
+    <value>Show the toolbar</value>
+  </data>
+  <data name="SettingsReopenTabs" xml:space="preserve">
+    <value>Reopen the tabs that were open last time</value>
+  </data>
+  <data name="SettingsFontSize" xml:space="preserve">
+    <value>{0}, {1} pt</value>
+    <comment>The font chosen. {0} is its name, and {1} its size in points</comment>
+  </data>
+  <data name="SettingsLineSpacingName" xml:space="preserve">
+    <value>Line spacing</value>
+    <comment>In "... has to be a whole number"</comment>
+  </data>
+  <data name="SettingsTextOffsetName" xml:space="preserve">
+    <value>Text offset</value>
+    <comment>In "... has to be a whole number"</comment>
+  </data>
+  <data name="SettingsTabWidthName" xml:space="preserve">
+    <value>Tab width</value>
+    <comment>In "... has to be a whole number"</comment>
+  </data>
+  <data name="CantSaveSettings" xml:space="preserve">
+    <value>Can't save the settings to {0}
+
+{1}</value>
+    <comment>{0} is the file, and {1} why</comment>
+  </data>
+  <data name="SettingsWholeNumber" xml:space="preserve">
+    <value>{0} has to be a whole number from {1} to {2}.</value>
+    <comment>{0} is such as "Tab width"</comment>
+  </data>
+  <data name="ButtonEditFile" xml:space="preserve">
+    <value>Edit file...</value>
+    <comment>Opens the settings file in a text editor</comment>
+  </data>
+  <data name="ButtonApply" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="ButtonCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="ButtonOK" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="HighlightTitle" xml:space="preserve">
+    <value>Highlight rules</value>
+    <comment>A window's title</comment>
+  </data>
+  <data name="HighlightRules" xml:space="preserve">
+    <value>Rules (the first match wins):</value>
+  </data>
+  <data name="HighlightNewRule" xml:space="preserve">
+    <value>New rule</value>
+  </data>
+  <data name="HighlightRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="HighlightLookFor" xml:space="preserve">
+    <value>Look for:</value>
+  </data>
+  <data name="HighlightInvertMatch" xml:space="preserve">
+    <value>Invert match</value>
+    <comment>Colour the lines that don't contain the text</comment>
+  </data>
+  <data name="HighlightTextColour" xml:space="preserve">
+    <value>Text:</value>
+    <comment>Before the list of text colours</comment>
+  </data>
+  <data name="HighlightBackground" xml:space="preserve">
+    <value>Background:</value>
+    <comment>Before the list of background colours</comment>
+  </data>
+  <data name="HighlightStyle" xml:space="preserve">
+    <value>Style:</value>
+    <comment>Before the B, I, U and S buttons</comment>
+  </data>
+  <data name="StyleBold" xml:space="preserve">
+    <value>B</value>
+    <comment>The letter on the bold button, as in a word processor</comment>
+  </data>
+  <data name="StyleItalic" xml:space="preserve">
+    <value>I</value>
+    <comment>The letter on the italic button</comment>
+  </data>
+  <data name="StyleUnderline" xml:space="preserve">
+    <value>U</value>
+    <comment>The letter on the underline button</comment>
+  </data>
+  <data name="StyleStrikethrough" xml:space="preserve">
+    <value>S</value>
+    <comment>The letter on the strikethrough button</comment>
+  </data>
+  <data name="HighlightPreview" xml:space="preserve">
+    <value>Preview:</value>
+  </data>
+  <data name="CantSaveRules" xml:space="preserve">
+    <value>Can't save the highlight rules to {0}
+
+{1}</value>
+    <comment>{0} is the file, and {1} why</comment>
+  </data>
+  <data name="HighlightNewRuleHint" xml:space="preserve">
+    <value>New rule: type what to look for</value>
+    <comment>In the list, for a rule that's just been added</comment>
+  </data>
+  <data name="HighlightNot" xml:space="preserve">
+    <value>not {0}</value>
+    <comment>In the list, for a rule that colours the lines without the text. {0} is the text</comment>
+  </data>
+  <data name="ColourDefault" xml:space="preserve">
+    <value>Default</value>
+    <comment>The log's own colour</comment>
+  </data>
+  <data name="ColourCustom" xml:space="preserve">
+    <value>Custom ({0})</value>
+    <comment>A colour of one's own. {0} is it as RRGGBB</comment>
+  </data>
+  <data name="ColourCustomPick" xml:space="preserve">
+    <value>Custom...</value>
+    <comment>Opens the colour dialog</comment>
+  </data>
+  <data name="HighlightPreviewMatch" xml:space="preserve">
+    <value>09:41:07  {0} in request 4127</value>
+    <comment>A made-up log line for the preview. {0} is what the rule looks for</comment>
+  </data>
+  <data name="HighlightPreviewOther" xml:space="preserve">
+    <value>09:41:08  request 4128 done</value>
+    <comment>A made-up log line for the preview, without what the rule looks for</comment>
+  </data>
+  <data name="ColourGrey" xml:space="preserve">
+    <value>Grey {0}</value>
+    <comment>Seven greys, from 1 the darkest to 7 the lightest</comment>
+  </data>
+  <data name="ColourBlack" xml:space="preserve">
+    <value>Black</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourWhite" xml:space="preserve">
+    <value>White</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourMaroon" xml:space="preserve">
+    <value>Maroon</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourDeepRed" xml:space="preserve">
+    <value>Deep red</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourRed" xml:space="preserve">
+    <value>Red</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourOlive" xml:space="preserve">
+    <value>Olive</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourYellow" xml:space="preserve">
+    <value>Yellow</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourGreen" xml:space="preserve">
+    <value>Green</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourLime" xml:space="preserve">
+    <value>Lime</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourTeal" xml:space="preserve">
+    <value>Teal</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourCyan" xml:space="preserve">
+    <value>Cyan</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourNavy" xml:space="preserve">
+    <value>Navy</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourBlue" xml:space="preserve">
+    <value>Blue</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourPurple" xml:space="preserve">
+    <value>Purple</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourMagenta" xml:space="preserve">
+    <value>Magenta</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourPaleRed" xml:space="preserve">
+    <value>Pale red</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourPaleYellow" xml:space="preserve">
+    <value>Pale yellow</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourPaleGreen" xml:space="preserve">
+    <value>Pale green</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="ColourPaleBlue" xml:space="preserve">
+    <value>Pale blue</value>
+    <comment>A colour</comment>
+  </data>
+  <data name="PluralZeroIsSingular" xml:space="preserve">
+    <value>no</value>
+    <comment>yes if nothing takes the singular, as in French (0 ligne); no if it takes the plural, as in English (0 lines)</comment>
+  </data>
+  <data name="SettingsLanguage" xml:space="preserve">
+    <value>Language:</value>
+  </data>
+  <data name="SettingsLanguageAutomatic" xml:space="preserve">
+    <value>Automatic, from Windows</value>
+    <comment>The first choice in the list of languages</comment>
+  </data>
+  <data name="SettingsLanguageNote" xml:space="preserve">
+    <value>Takes effect when Lostek next starts.</value>
+  </data>
+</root>

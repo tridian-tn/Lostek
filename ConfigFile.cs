@@ -67,7 +67,7 @@ internal abstract class ConfigFile
     /// Gets what's wrong with the file as a whole, in words that follow its name, when it couldn't
     /// be used at all and the defaults are in use instead; null otherwise.
     /// </summary>
-    public string? Problem { get; private set; }
+    public ConfigProblem? Problem { get; private set; }
 
     /// <summary>
     /// Says what's wrong with the file, for the title bar: the whole file, or which lines.
@@ -76,13 +76,13 @@ internal abstract class ConfigFile
     public string? Describe()
     {
         string name = System.IO.Path.GetFileName(Path);
-        if (Problem is not null) return $"{name} is {Problem}, so it's on its defaults";
+        if (Problem is { } problem) return problem.TooBig ? string.Format(Strings.ConfigTooBig, name, problem.Size) : string.Format(Strings.ConfigNotText, name);
         if (BadLines.Count == 0) return null;
 
         const int MostListed = 3;
         string lines = string.Join(", ", BadLines.Take(MostListed));
-        string more = BadLines.Count > MostListed ? $" and {BadLines.Count - MostListed:N0} more" : "";
-        return $"{name} line{(BadLines.Count == 1 ? "" : "s")} {lines}{more} can't be read";
+        if (BadLines.Count > MostListed) return string.Format(Strings.ConfigBadLinesMore, name, lines, BadLines.Count - MostListed);
+        return string.Format(Language.IsSingular(BadLines.Count) ? Strings.ConfigBadLineOne : Strings.ConfigBadLinesOther, name, lines);
     }
 
     /// <summary>
@@ -154,7 +154,7 @@ internal abstract class ConfigFile
         try
         {
             _lastWrite = File.GetLastWriteTimeUtc(Path);
-            var read = ConfigText.Read(Path, out string? problem);
+            var read = ConfigText.Read(Path, out var problem);
             Problem = problem;
             Apply(read?.Text ?? _defaultText);
             if (read is null) BadLines = [];

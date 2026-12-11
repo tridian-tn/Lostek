@@ -52,13 +52,24 @@ internal static class ToolbarLayout
 /// </summary>
 internal sealed unsafe class Toolbar
 {
-    private static readonly (ToolCommand Command, string Label, bool Toggle)[] Buttons =
+    private static readonly (ToolCommand Command, bool Toggle)[] Buttons =
     [
-        (ToolCommand.Open, "Open...", false),
-        (ToolCommand.Follow, "Follow tail", true),
-        (ToolCommand.Wrap, "Wrap", true),
-        (ToolCommand.Highlighting, "Highlighting...", false),
+        (ToolCommand.Open, false),
+        (ToolCommand.Follow, true),
+        (ToolCommand.Wrap, true),
+        (ToolCommand.Highlighting, false),
     ];
+
+    /// <summary>
+    /// Gets a button's text, looked up as it's needed so it's in the language Lostek's using.
+    /// </summary>
+    private static string Label(ToolCommand command) => command switch
+    {
+        ToolCommand.Open => Strings.ToolOpen,
+        ToolCommand.Follow => Strings.ToolFollowTail,
+        ToolCommand.Wrap => Strings.ToolWrap,
+        _ => Strings.ToolHighlighting,
+    };
 
     private TabBounds[] _buttons = [];
     private uint _dpi = 96;
@@ -109,7 +120,7 @@ internal sealed unsafe class Toolbar
         nint old = SelectObject(dc, _font);
         for (int i = 0; i < Buttons.Length; i++)
         {
-            widths[i] = Chrome.TextWidth(dc, Buttons[i].Label) + Scale(Buttons[i].Toggle ? 36 : 20);
+            widths[i] = Chrome.TextWidth(dc, Label(Buttons[i].Command)) + Scale(Buttons[i].Toggle ? 36 : 20);
         }
 
         SelectObject(dc, old);
@@ -154,7 +165,8 @@ internal sealed unsafe class Toolbar
         SetBkMode(dc, TRANSPARENT);
         for (int i = 0; i < _buttons.Length; i++)
         {
-            var (command, label, toggle) = Buttons[i];
+            var (command, toggle) = Buttons[i];
+            string label = Label(command);
             DrawButton(dc, _buttons[i], label, toggle, state(command), i == Hovered);
         }
 

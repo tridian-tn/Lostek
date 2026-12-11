@@ -66,58 +66,58 @@ internal static unsafe class AppMenu
     public static void Add(nint hwnd)
     {
         _fileMenu = CreatePopupMenu();
-        Append(_fileMenu, OpenId, "&Open...\tCtrl+O");
-        Append(_fileMenu, CloseTabId, "&Close tab\tCtrl+W");
+        Append(_fileMenu, OpenId, Strings.MenuOpen);
+        Append(_fileMenu, CloseTabId, Strings.MenuCloseTab);
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
         _sessionsMenu = CreatePopupMenu();
-        AppendPopup(_fileMenu, _sessionsMenu, "Open &session");
-        Append(_fileMenu, SaveSessionId, "Save session &as...");
+        AppendPopup(_fileMenu, _sessionsMenu, Strings.MenuOpenSession);
+        Append(_fileMenu, SaveSessionId, Strings.MenuSaveSessionAs);
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
-        Append(_fileMenu, ExportId, "&Export filter results...");
+        Append(_fileMenu, ExportId, Strings.MenuExportFilterResults);
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
-        Append(_fileMenu, ExportSettingsId, "Export se&ttings...");
-        Append(_fileMenu, ImportSettingsId, "&Import settings...");
-        Append(_fileMenu, ResetSettingsId, "&Reset settings...");
+        Append(_fileMenu, ExportSettingsId, Strings.MenuExportSettings);
+        Append(_fileMenu, ImportSettingsId, Strings.MenuImportSettings);
+        Append(_fileMenu, ResetSettingsId, Strings.MenuResetSettings);
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
-        Append(_fileMenu, ExitId, "E&xit\tAlt+F4");
+        Append(_fileMenu, ExitId, Strings.MenuExit);
 
         _viewMenu = CreatePopupMenu();
-        Append(_viewMenu, FollowId, "&Follow tail\tEnd");
-        Append(_viewMenu, GoTopId, "Go to &top\tHome");
+        Append(_viewMenu, FollowId, Strings.MenuFollowTail);
+        Append(_viewMenu, GoTopId, Strings.MenuGoToTop);
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
-        Append(_viewMenu, NextTabId, "&Next tab\tCtrl+Tab");
-        Append(_viewMenu, PreviousTabId, "&Previous tab\tCtrl+Shift+Tab");
+        Append(_viewMenu, NextTabId, Strings.MenuNextTab);
+        Append(_viewMenu, PreviousTabId, Strings.MenuPreviousTab);
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
-        Append(_viewMenu, WrapId, "&Wrap long lines\tAlt+Z");
-        Append(_viewMenu, FilterId, "F&ilter pane\tCtrl+L");
+        Append(_viewMenu, WrapId, Strings.MenuWrap);
+        Append(_viewMenu, FilterId, Strings.MenuFilterPane);
         _encodingMenu = CreatePopupMenu();
-        Append(_encodingMenu, DetectEncodingId, "&Detect automatically");
+        Append(_encodingMenu, DetectEncodingId, Strings.MenuDetectEncoding);
         AppendMenuW(_encodingMenu, MF_SEPARATOR, 0, null);
         foreach (var encoding in Enum.GetValues<TextEncoding>()) Append(_encodingMenu, FirstEncodingId + (uint)encoding, TextEncodings.Label(encoding));
-        AppendPopup(_viewMenu, _encodingMenu, "&Encoding");
+        AppendPopup(_viewMenu, _encodingMenu, Strings.MenuEncoding);
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
-        Append(_viewMenu, HighlightingId, "&Highlighting...\tCtrl+H");
-        Append(_viewMenu, SettingsId, "&Settings...\tCtrl+,");
+        Append(_viewMenu, HighlightingId, Strings.MenuHighlighting);
+        Append(_viewMenu, SettingsId, Strings.MenuSettings);
 
         _editMenu = CreatePopupMenu();
         AddEditItems(_editMenu);
         AppendMenuW(_editMenu, MF_SEPARATOR, 0, null);
-        Append(_editMenu, FindId, "&Find...\tCtrl+F");
-        Append(_editMenu, FindNextId, "Find &next\tF3");
-        Append(_editMenu, FindPreviousId, "Find &previous\tShift+F3");
+        Append(_editMenu, FindId, Strings.MenuFind);
+        Append(_editMenu, FindNextId, Strings.MenuFindNext);
+        Append(_editMenu, FindPreviousId, Strings.MenuFindPrevious);
         _searchesMenu = CreatePopupMenu();
-        AppendPopup(_editMenu, _searchesMenu, "Saved &searches");
+        AppendPopup(_editMenu, _searchesMenu, Strings.MenuSavedSearches);
 
         nint help = CreatePopupMenu();
-        Append(help, CheckUpdatesId, "&Check for updates...");
+        Append(help, CheckUpdatesId, Strings.MenuCheckForUpdates);
         AppendMenuW(help, MF_SEPARATOR, 0, null);
-        Append(help, AboutId, "&About Lostek");
+        Append(help, AboutId, Strings.MenuAbout);
 
         nint bar = CreateMenu();
-        AppendPopup(bar, _fileMenu, "&File");
-        AppendPopup(bar, _editMenu, "&Edit");
-        AppendPopup(bar, _viewMenu, "&View");
-        AppendPopup(bar, help, "&Help");
+        AppendPopup(bar, _fileMenu, Strings.MenuFile);
+        AppendPopup(bar, _editMenu, Strings.MenuEdit);
+        AppendPopup(bar, _viewMenu, Strings.MenuView);
+        AppendPopup(bar, help, Strings.MenuHelp);
         SetMenu(hwnd, bar);
     }
 
@@ -203,7 +203,7 @@ internal static unsafe class AppMenu
             case SettingsId: MainWindow.ShowSettings(); return true;
             case CheckUpdatesId: StartUpdateCheck(hwnd); return true;
             case AboutId:
-                Show(hwnd, $"Lostek {UpdateResult.Tag(UpdateCheck.Running)}\n\nA small, fast log tailer for Windows.\n\nhttps://github.com/{UpdateCheck.Repository}", MB_ICONINFORMATION);
+                Show(hwnd, string.Format(Strings.AboutText, UpdateResult.Tag(UpdateCheck.Running), $"https://github.com/{UpdateCheck.Repository}"), MB_ICONINFORMATION);
                 return true;
             default:
                 return false;
@@ -269,7 +269,7 @@ internal static unsafe class AppMenu
         if (export)
         {
             AppendMenuW(menu, MF_SEPARATOR, 0, null);
-            Append(menu, ExportId, "&Export filter results...");
+            Append(menu, ExportId, Strings.MenuExportFilterResults);
             EnableMenuItem(menu, ExportId, FilterPane.CanExport ? MF_ENABLED : MF_GRAYED);
         }
 
@@ -278,8 +278,8 @@ internal static unsafe class AppMenu
 
     private static void AddEditItems(nint menu)
     {
-        Append(menu, CopyId, "&Copy\tCtrl+C");
-        Append(menu, SelectAllId, "Select &all\tCtrl+A");
+        Append(menu, CopyId, Strings.MenuCopy);
+        Append(menu, SelectAllId, Strings.MenuSelectAll);
     }
 
     private static void EnableEditItems(nint menu)
@@ -324,15 +324,15 @@ internal static unsafe class AppMenu
 
         if (_searches.Length == 0)
         {
-            fixed (char* text = "No saved searches")
+            fixed (char* text = Strings.MenuNoSavedSearches)
             {
                 AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, text);
             }
         }
 
         AppendMenuW(menu, MF_SEPARATOR, 0, null);
-        Append(menu, SaveSearchId, "Sa&ve this search");
-        Append(menu, EditSearchesId, "&Edit saved searches...");
+        Append(menu, SaveSearchId, Strings.MenuSaveThisSearch);
+        Append(menu, EditSearchesId, Strings.MenuEditSavedSearches);
         EnableMenuItem(menu, SaveSearchId, current is null ? MF_GRAYED : MF_ENABLED);
     }
 
@@ -353,14 +353,14 @@ internal static unsafe class AppMenu
 
         if (_sessions.Count == 0)
         {
-            fixed (char* text = "No saved sessions")
+            fixed (char* text = Strings.MenuNoSavedSessions)
             {
                 AppendMenuW(_sessionsMenu, MF_STRING | MF_GRAYED, 0, text);
             }
         }
 
         AppendMenuW(_sessionsMenu, MF_SEPARATOR, 0, null);
-        Append(_sessionsMenu, BrowseSessionsId, "&Browse...");
+        Append(_sessionsMenu, BrowseSessionsId, Strings.MenuBrowse);
     }
 
     private static void Append(nint menu, uint id, string text)

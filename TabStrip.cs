@@ -246,7 +246,7 @@ internal sealed unsafe class TabStrip
 
     private static RECT Below(RECT rect, int top) => new() { left = rect.left, top = rect.top + top, right = rect.right, bottom = rect.bottom + top };
 
-    private static string Label(LogView tab) => tab.IsMissing ? $"{tab.Name} (missing)" : tab.Name;
+    private static string Label(LogView tab) => tab.IsMissing ? string.Format(Strings.TabMissing, tab.Name) : tab.Name;
 
     private static int TextWidth(nint dc, string text)
     {

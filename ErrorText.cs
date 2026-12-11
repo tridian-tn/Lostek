@@ -20,14 +20,14 @@ internal static class ErrorText
     /// <returns>A short description, such as "It isn't there."</returns>
     public static string Describe(Exception error) => error switch
     {
-        FileNotFoundException => "It isn't there.",
-        DirectoryNotFoundException => "Its folder isn't there.",
-        UnauthorizedAccessException => "Access is denied.",
-        PathTooLongException => "The path is too long.",
-        ArgumentException or NotSupportedException => "That isn't a valid path.",
-        IOException { HResult: SharingViolation or LockViolation } => "Another program has it open and won't share it.",
-        IOException { HResult: DiskFull } => "The disk is full.",
-        IOException { HResult: BadNetworkPath or NetworkNameDeleted } => "The network location can't be reached.",
-        _ => $"Windows error 0x{error.HResult:X8}.",
+        FileNotFoundException => Strings.ErrorNotThere,
+        DirectoryNotFoundException => Strings.ErrorFolderNotThere,
+        UnauthorizedAccessException => Strings.ErrorAccessDenied,
+        PathTooLongException => Strings.ErrorPathTooLong,
+        ArgumentException or NotSupportedException => Strings.ErrorInvalidPath,
+        IOException { HResult: SharingViolation or LockViolation } => Strings.ErrorSharing,
+        IOException { HResult: DiskFull } => Strings.ErrorDiskFull,
+        IOException { HResult: BadNetworkPath or NetworkNameDeleted } => Strings.ErrorNetwork,
+        _ => string.Format(Strings.ErrorWindows, error.HResult),
     };
 }

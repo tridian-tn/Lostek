@@ -551,7 +551,7 @@ internal static unsafe class FilterPane
         int height = HeaderHeight;
         int close = Scale(28);
         int closeLeft = _width - close - Scale(2);
-        int excludeWidth = Chrome.TextWidth(dc, "Exclude") + Scale(36);
+        int excludeWidth = Chrome.TextWidth(dc, Strings.FilterExclude) + Scale(36);
         _items =
         [
             (PaneItem.Exclude, new TabBounds(closeLeft - excludeWidth - Scale(4), Scale(2), closeLeft - Scale(4), height - Scale(2))),
@@ -609,7 +609,7 @@ internal static unsafe class FilterPane
             {
                 int size = Scale(13);
                 Chrome.TickBox(dc, b.Left + Scale(10), (b.Top + b.Bottom - size) / 2, size, _exclude, true, _tickPen);
-                Chrome.Label(dc, "Exclude", b.Left + Scale(29), b.Top, b.Right, b.Bottom, Chrome.Text);
+                Chrome.Label(dc, Strings.FilterExclude, b.Left + Scale(29), b.Top, b.Right, b.Bottom, Chrome.Text);
             }
             else
             {
@@ -626,16 +626,17 @@ internal static unsafe class FilterPane
     /// </summary>
     private static string Describe()
     {
-        if (_matcher is not { } matcher) return "Type in the Find bar (Ctrl+F) to filter the lines";
-        if (_filter is null) return "Open a file to filter it";
+        if (_matcher is not { } matcher) return Strings.FilterNeedsPattern;
+        if (_filter is null) return Strings.FilterNeedsFile;
 
-        string what = $"{(_exclude ? "not matching" : "matching")} \"{matcher.Pattern}\"";
         long total = _state.Dropped + _state.Rows;
-        string count = total == 1 ? "1 line" : $"{total:N0} lines";
-        if (!_state.CaughtUp) return $"Filtering... {_state.Percent}%: {count} {what} so far";
+        string lines = Language.IsSingular(total)
+            ? (_exclude ? Strings.FilterNotMatchingOne : Strings.FilterMatchingOne)
+            : (_exclude ? Strings.FilterNotMatchingOther : Strings.FilterMatchingOther);
+        string count = string.Format(lines, total, matcher.Pattern);
+        if (!_state.CaughtUp) return string.Format(Strings.FilterScanning, _state.Percent, count);
 
-        string kept = _state.Dropped > 0 ? $" (showing the last {_state.Rows:N0})" : "";
-        return $"{count} {what}{kept}";
+        return _state.Dropped > 0 ? string.Format(Strings.FilterShowingLast, count, _state.Rows) : count;
     }
 
     /// <summary>

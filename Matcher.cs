@@ -34,7 +34,10 @@ internal abstract class Matcher
         }
         catch (RegexParseException e)
         {
-            error = $"{Words(e.Error.ToString())} at character {e.Offset}";
+            // A translation can name each error as Regex<error>, such as RegexUnterminatedBracket;
+            // otherwise its name is split into words, which is English.
+            string what = Strings.ResourceManager.GetString("Regex" + e.Error, Strings.Culture) ?? Words(e.Error.ToString());
+            error = string.Format(Strings.RegexErrorAt, what, e.Offset);
             return null;
         }
     }

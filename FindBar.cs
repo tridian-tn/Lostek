@@ -42,7 +42,7 @@ internal static unsafe class FindBar
     public const uint WM_FIND_PROGRESS = WM_APP + 3;
 
     private const int EditId = 600;
-    private const string SavedLabel = "Saved ▾";
+    private static string SavedLabel => Strings.FindSaved;
     private const uint ErrorText = 0x2020C0;
     private const uint StatusText = 0x606060;
     private const uint ProgressMilliseconds = 200;
@@ -149,7 +149,7 @@ internal static unsafe class FindBar
         nint old = SelectObject(dc, _font);
         var items = new List<(FindItem, TabBounds)>();
         int x = _box.Right + Scale(8);
-        foreach (var (item, label, toggle) in new[] { (FindItem.Saved, SavedLabel, false), (FindItem.MatchCase, "Match case", true), (FindItem.Regex, "Regex", true), (FindItem.Filter, "Filter", true), (FindItem.Previous, "Previous", false), (FindItem.Next, "Next", false) })
+        foreach (var (item, label, toggle) in new[] { (FindItem.Saved, SavedLabel, false), (FindItem.MatchCase, Strings.MatchCase, true), (FindItem.Regex, Strings.FindRegex, true), (FindItem.Filter, Strings.FindFilter, true), (FindItem.Previous, Strings.FindPrevious, false), (FindItem.Next, Strings.FindNext, false) })
         {
             int w = Chrome.TextWidth(dc, label) + Scale(toggle ? 36 : 20);
             items.Add((item, new TabBounds(x, Scale(4), x + w, height - Scale(4))));
@@ -207,9 +207,9 @@ internal static unsafe class FindBar
                     int size = Scale(13);
                     var (ticked, label) = item switch
                     {
-                        FindItem.MatchCase => (_matchCase, "Match case"),
-                        FindItem.Regex => (_regex, "Regex"),
-                        _ => (FilterPane.Visible, "Filter"),
+                        FindItem.MatchCase => (_matchCase, Strings.MatchCase),
+                        FindItem.Regex => (_regex, Strings.FindRegex),
+                        _ => (FilterPane.Visible, Strings.FindFilter),
                     };
                     Chrome.TickBox(dc, b.Left + Scale(10), (b.Top + b.Bottom - size) / 2, size, ticked, true, _tickPen);
                     Chrome.Label(dc, label, b.Left + Scale(29), b.Top, b.Right, b.Bottom, Chrome.Text);
@@ -218,7 +218,7 @@ internal static unsafe class FindBar
                     Chrome.Label(dc, SavedLabel, b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
                     break;
                 case FindItem.Previous or FindItem.Next:
-                    Chrome.Label(dc, item == FindItem.Previous ? "Previous" : "Next", b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
+                    Chrome.Label(dc, item == FindItem.Previous ? Strings.FindPrevious : Strings.FindNext, b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
                     statusLeft = b.Right;
                     break;
                 case FindItem.Close:
@@ -394,19 +394,19 @@ internal static unsafe class FindBar
         lock (ResultLock) result = _result;
         if (result is not { } hit)
         {
-            SetStatus("Not found", false);
+            SetStatus(Strings.FindNotFound, false);
             return;
         }
 
         tab.Select(hit.Start, hit.End);
         tab.Reveal(hit.Start);
         _origin = hit.Start;
-        SetStatus(hit.Wrapped ? (_searchForward ? "Went round to the top" : "Went round to the bottom") : "", false);
+        SetStatus(hit.Wrapped ? (_searchForward ? Strings.FindWentRoundToTop : Strings.FindWentRoundToBottom) : "", false);
     }
 
     public static void OnProgress(nint generation, nint percent)
     {
-        if (generation == Volatile.Read(ref _generation)) SetStatus($"Searching... {percent}%", false);
+        if (generation == Volatile.Read(ref _generation)) SetStatus(string.Format(Strings.FindSearching, percent), false);
     }
 
     /// <summary>

@@ -59,9 +59,14 @@ tab-width = 4
 tabs = top
 restore-session = on
 toolbar = on
+language = auto
 ```
 
-`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other files. `toolbar` is `on` or `off`.
+`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other files. `toolbar` is `on` or `off`. `language` is `auto`, which follows Windows' language and regional settings, or one Lostek has text for: `en-GB` or `en-US`. It takes effect when Lostek next starts.
+
+### Translations
+
+Lostek's text is in `Strings.resx`, in British English. A translation is a `Strings.<language>.resx` beside it, such as `Strings.fr.resx`, with a line for it in `Language.Available`; it only needs the strings that differ, and anything it leaves out stays in British English. The tests check that every translation's names and `{0}` placeholders match the British English.
 
 ### Highlight rules
 

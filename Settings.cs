@@ -13,7 +13,8 @@ namespace Lostek;
 /// <param name="Tabs">Which side of the window the tabs go on</param>
 /// <param name="RestoreSession">Whether to reopen the last tabs at start, and keep them saved as they change</param>
 /// <param name="Toolbar">Whether the toolbar's shown</param>
-internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, TabPosition Tabs, bool RestoreSession, bool Toolbar)
+/// <param name="Language">The language for Lostek's text: auto for Windows', or a language's name, such as en-US</param>
+internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, TabPosition Tabs, bool RestoreSession, bool Toolbar, string Language = "auto")
 {
     public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, TabPosition.Top, true, true);
 }
@@ -58,6 +59,10 @@ internal sealed class Settings : ConfigFile
 
         # Whether to show the toolbar (on or off).
         toolbar = on
+
+        # The language for Lostek's text: auto to follow Windows, or one such as en-GB or
+        # en-US. A change takes effect when Lostek next starts.
+        language = auto
 
         """;
 
@@ -229,6 +234,7 @@ internal sealed class Settings : ConfigFile
         Add("tabs", from.Tabs.ToString().ToLowerInvariant(), to.Tabs.ToString().ToLowerInvariant());
         Add("restore-session", Switch(from.RestoreSession), Switch(to.RestoreSession));
         Add("toolbar", Switch(from.Toolbar), Switch(to.Toolbar));
+        Add("language", from.Language, to.Language);
         return changes;
 
         static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
@@ -290,6 +296,7 @@ internal sealed class Settings : ConfigFile
         "tabs" when TryPosition(value, out var position) => values with { Tabs = position },
         "restore-session" when TrySwitch(value, out bool restore) => values with { RestoreSession = restore },
         "toolbar" when TrySwitch(value, out bool toolbar) => values with { Toolbar = toolbar },
+        "language" when IsLanguage(value) => values with { Language = value },
         _ => null,
     };
 
@@ -308,6 +315,14 @@ internal sealed class Settings : ConfigFile
         value = position ?? TabPosition.Top;
         return position is not null;
     }
+
+    /// <summary>
+    /// Says whether a value's auto or could be a language's name: letters and hyphens, such as
+    /// en-GB or zh-Hant-TW. Whether Lostek has it is another matter, settled when it starts.
+    /// </summary>
+    private static bool IsLanguage(string text) =>
+        text.Equals("auto", StringComparison.OrdinalIgnoreCase)
+        || System.Text.RegularExpressions.Regex.IsMatch(text, "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$");
 
     private static bool TrySwitch(string text, out bool value)
     {

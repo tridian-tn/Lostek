@@ -121,9 +121,10 @@ internal sealed class SavedSearches : ConfigFile
         try
         {
             // Written back whole, in the encoding it was in, so a line added to a UTF-16 or ANSI file is too.
-            string? problem = null;
+            ConfigProblem? problem = null;
             var read = File.Exists(Path) ? ConfigText.Read(Path, out problem) : ("", new System.Text.UTF8Encoding(false));
-            if (read is not { } file) return $"{System.IO.Path.GetFileName(Path)} is {problem}: put it right, or delete it to start again.";
+            string name = System.IO.Path.GetFileName(Path);
+            if (read is not { } file) return problem is { TooBig: true } big ? string.Format(Strings.SearchesTooBig, name, big.Size) : string.Format(Strings.SearchesNotText, name);
 
             string existing = file.Text;
             string newline = existing.Contains("\r\n") || existing.Length == 0 ? "\r\n" : "\n";

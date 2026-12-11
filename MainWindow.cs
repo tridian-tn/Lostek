@@ -99,6 +99,8 @@ internal static unsafe class MainWindow
     /// <returns>The exit code</returns>
     public static int Run(string[] args)
     {
+        // Before anything's drawn or any menu made, so it's all in the one language.
+        Language.Use(Language.Choose(Workspace.Settings.Values.Language, Language.FromWindows()));
         nint instance = GetModuleHandleW(null);
 
         // The SDK embeds the ApplicationIcon under the same id Windows uses for its default
@@ -191,7 +193,7 @@ internal static unsafe class MainWindow
             catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 failed.Add($"{path}: {ErrorText.Describe(e)}");
-                if (!quiet) ShowError($"Can't open {path}\n\n{ErrorText.Describe(e)}");
+                if (!quiet) ShowError(string.Format(Strings.CantOpen, path, ErrorText.Describe(e)));
                 continue;
             }
 
@@ -210,7 +212,7 @@ internal static unsafe class MainWindow
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 failed.Add($"{full}: {ErrorText.Describe(e)}");
-                if (!quiet) ShowError($"Can't open {full}\n\n{ErrorText.Describe(e)}");
+                if (!quiet) ShowError(string.Format(Strings.CantOpen, full, ErrorText.Describe(e)));
                 continue;
             }
 
@@ -232,7 +234,7 @@ internal static unsafe class MainWindow
         char[] buffer = new char[size];
 
         fixed (char* path = buffer)
-        fixed (char* filter = "Log files (*.log;*.txt)\0*.log;*.txt\0All files (*.*)\0*.*\0\0")
+        fixed (char* filter = $"{Strings.FileTypeLogFiles} (*.log;*.txt)\0*.log;*.txt\0{Strings.FileTypeAllFiles} (*.*)\0*.*\0\0")
         {
             var ofn = new OPENFILENAMEW
             {
@@ -263,14 +265,14 @@ internal static unsafe class MainWindow
     {
         if (!File.Exists(path))
         {
-            ShowError($"There's no session at {path}");
+            ShowError(string.Format(Strings.NoSessionAt, path));
             return;
         }
 
         var session = Session.Load(path);
         if (session.Paths.Count == 0)
         {
-            ShowError($"There are no tabs in {path} that Lostek can read, so the tabs you have open are staying as they are.");
+            ShowError(string.Format(Strings.NoTabsInSession, path));
             return;
         }
 
@@ -278,7 +280,7 @@ internal static unsafe class MainWindow
         var failed = OpenSession(session);
         SaveSession();
 
-        if (failed.Count > 0) ShowError($"Some of this session's files couldn't be opened:\n\n{string.Join("\n", failed)}");
+        if (failed.Count > 0) ShowError(string.Format(Strings.SessionFilesFailed, string.Join("\n", failed)));
     }
 
     /// <summary>
@@ -290,7 +292,7 @@ internal static unsafe class MainWindow
         if (Tabs.Count == 0) return;
         if (PickSessionFile(save: true) is not { } path) return;
 
-        if (Session.Save(path, CurrentSession(), always: true) is { } error) ShowError($"Can't save the session to {path}\n\n{error}");
+        if (Session.Save(path, CurrentSession(), always: true) is { } error) ShowError(string.Format(Strings.CantSaveSession, path, error));
     }
 
     /// <summary>
@@ -372,11 +374,11 @@ internal static unsafe class MainWindow
         string? text = FilterPane.HasFocus ? FilterPane.SelectedText(MaxCopyChars) : tab.SelectedText(MaxCopyChars);
         if (text is null)
         {
-            ShowError($"The selection's too big to copy: the most is {MaxCopyChars / (1024 * 1024)} million characters.");
+            ShowError(string.Format(Strings.SelectionTooBig, MaxCopyChars / (1024 * 1024)));
             return;
         }
 
-        if (!SetClipboardText(text)) ShowError("Couldn't put the text on the clipboard. Another program may be holding it; try again.");
+        if (!SetClipboardText(text)) ShowError(Strings.ClipboardBusy);
     }
 
     /// <summary>
@@ -399,14 +401,14 @@ internal static unsafe class MainWindow
     {
         if (Active is not { } tab || FilterPane.ExportRows() is not { } rows) return;
 
-        string what = rows.Chosen ? $"the {rows.Hits.Length:N0} chosen lines" : $"all {rows.Hits.Length:N0} lines";
+        string title = rows.Chosen ? string.Format(Strings.ExportChosenLines, rows.Hits.Length) : Language.Plural(rows.Hits.Length, Strings.ExportAllLinesOne, Strings.ExportAllLinesOther);
         string suggested = Path.Combine(Path.GetDirectoryName(tab.Path) ?? "", FilterExport.SuggestedName(tab.Name, rows.Pattern, rows.Exclude) + ".log");
-        if (PickExportFile(suggested, $"Export {what}") is not { } pick) return;
+        if (PickExportFile(suggested, title) is not { } pick) return;
 
         // Creating the file empties it first, which would be the end of a log that's open here.
         if (Tabs.Any(open => open.Path.Equals(Path.GetFullPath(pick.Path), StringComparison.OrdinalIgnoreCase)))
         {
-            ShowError($"{pick.Path} is open in Lostek. Export to another file, so it isn't overwritten.");
+            ShowError(string.Format(Strings.ExportOntoOpenFile, pick.Path));
             return;
         }
 
@@ -419,7 +421,7 @@ internal static unsafe class MainWindow
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            ShowError($"Can't export to {pick.Path}\n\n{ErrorText.Describe(e)}");
+            ShowError(string.Format(Strings.CantExport, pick.Path, ErrorText.Describe(e)));
         }
         finally
         {
@@ -433,8 +435,8 @@ internal static unsafe class MainWindow
     /// </summary>
     public static void ExportSettings()
     {
-        string suggested = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Lostek settings.txt");
-        if (ShowFileDialog(save: true, suggested, "Export settings", SettingsFilter, out _) is not { } path) return;
+        string suggested = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Strings.SettingsExportFileName);
+        if (ShowFileDialog(save: true, suggested, Strings.ExportSettingsTitle, SettingsFilter, out _) is not { } path) return;
 
         var files = ConfigFiles.Select(config => (Path.GetFileName(config.Path), config.CurrentText()));
         try
@@ -443,7 +445,7 @@ internal static unsafe class MainWindow
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            ShowError($"Can't export the settings to {path}\n\n{ErrorText.Describe(e)}");
+            ShowError(string.Format(Strings.CantExportSettings, path, ErrorText.Describe(e)));
         }
     }
 
@@ -454,14 +456,14 @@ internal static unsafe class MainWindow
     public static void ImportSettings()
     {
         string start = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "*.txt");
-        if (ShowFileDialog(save: false, start, "Import settings", SettingsFilter, out _) is not { } path) return;
+        if (ShowFileDialog(save: false, start, Strings.ImportSettingsTitle, SettingsFilter, out _) is not { } path) return;
 
         Dictionary<string, string> files;
         try
         {
-            if (ConfigText.Read(path, out string? problem, ConfigText.MaxBytes * ConfigFile.Names.Count) is not { } read)
+            if (ConfigText.Read(path, out var problem, ConfigText.MaxBytes * ConfigFile.Names.Count) is not { } read)
             {
-                ShowError($"{path} isn't a Lostek settings export: it's {problem}.");
+                ShowError(problem is { TooBig: true } big ? string.Format(Strings.NotAnExportTooBig, path, big.Size) : string.Format(Strings.NotAnExportNotText, path));
                 return;
             }
 
@@ -469,21 +471,21 @@ internal static unsafe class MainWindow
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            ShowError($"Can't read {path}\n\n{ErrorText.Describe(e)}");
+            ShowError(string.Format(Strings.CantRead, path, ErrorText.Describe(e)));
             return;
         }
 
         if (files.Count == 0)
         {
-            ShowError($"{path} isn't a Lostek settings export: it has none of {string.Join(", ", ConfigFile.Names.Select(name => $"[{name}]"))} in it.");
+            ShowError(string.Format(Strings.NotAnExport, path, string.Join(", ", ConfigFile.Names.Select(name => $"[{name}]"))));
             return;
         }
 
         string folder = ConfigFile.Folder;
         string names = string.Join(", ", ConfigFile.Names.Where(files.ContainsKey));
-        if (Ask($"Are you sure you want to replace your {names} with the ones in {Path.GetFileName(path)}?\n\nThe ones there now are kept beside them as .bak files, in {folder}") != IDYES) return;
+        if (Ask(string.Format(Strings.ConfirmImport, names, Path.GetFileName(path), folder)) != IDYES) return;
 
-        if (SettingsBundle.Import(folder, files) is { } error) ShowError($"Can't import all the settings into {folder}\n\n{error}");
+        if (SettingsBundle.Import(folder, files) is { } error) ShowError(string.Format(Strings.CantImport, folder, error));
         ConfigChanged();
     }
 
@@ -495,10 +497,10 @@ internal static unsafe class MainWindow
     public static void ResetSettings()
     {
         string folder = ConfigFile.Folder;
-        if (Ask($"Are you sure you want to reset your settings, highlight rules and saved searches to their defaults?\n\nThe ones there now are kept beside them as .bak files, in {folder}") != IDYES) return;
+        if (Ask(string.Format(Strings.ConfirmReset, folder)) != IDYES) return;
 
         var defaults = ConfigFiles.ToDictionary(config => Path.GetFileName(config.Path), config => config.DefaultContents);
-        if (SettingsBundle.Import(folder, defaults) is { } error) ShowError($"Can't put all the settings back to their defaults in {folder}\n\n{error}");
+        if (SettingsBundle.Import(folder, defaults) is { } error) ShowError(string.Format(Strings.CantReset, folder, error));
         ConfigChanged();
     }
 
@@ -533,7 +535,7 @@ internal static unsafe class MainWindow
     public static void SaveSearch()
     {
         if (FindBar.CurrentSearch is not { } search) return;
-        if (Workspace.Searches.Add(search) is { } error) ShowError($"Can't save the search to {Workspace.Searches.Path}\n\n{error}");
+        if (Workspace.Searches.Add(search) is { } error) ShowError(string.Format(Strings.CantSaveSearch, Workspace.Searches.Path, error));
     }
 
     public static void EditSearches() => Edit(Workspace.Searches);
@@ -895,10 +897,10 @@ internal static unsafe class MainWindow
         // starting point goes in the file name box as a full path: a suggested name in the sessions
         // folder for Save, and a pattern for the folder's sessions for Open.
         string start = save
-            ? Path.Combine(folder, (Active is { } active ? Path.GetFileNameWithoutExtension(active.Name) : "Session") + Session.Extension)
+            ? Path.Combine(folder, (Active is { } active ? Path.GetFileNameWithoutExtension(active.Name) : Strings.DefaultSessionName) + Session.Extension)
             : Path.Combine(folder, "*" + Session.Extension);
 
-        return ShowFileDialog(save, start, save ? "Save session as" : "Open session", "Lostek sessions (*.txt)\0*.txt\0All files (*.*)\0*.*\0\0", out _);
+        return ShowFileDialog(save, start, save ? Strings.SaveSessionTitle : Strings.OpenSessionTitle, $"{Strings.FileTypeSessions} (*.txt)\0*.txt\0{Strings.FileTypeAllFiles} (*.*)\0*.*\0\0", out _);
     }
 
     /// <summary>
@@ -909,7 +911,7 @@ internal static unsafe class MainWindow
     /// <returns>The file, and whether to write a table rather than just the lines; null if the dialog was cancelled</returns>
     private static (string Path, bool Table)? PickExportFile(string suggested, string title)
     {
-        const string filter = "Lines as they are (*.log)\0*.log\0Line number, arrival time and line, tab-separated (*.tsv)\0*.tsv\0All files (*.*)\0*.*\0\0";
+        string filter = $"{Strings.FileTypeLinesAsTheyAre} (*.log)\0*.log\0{Strings.FileTypeTable} (*.tsv)\0*.tsv\0{Strings.FileTypeAllFiles} (*.*)\0*.*\0\0";
         if (ShowFileDialog(save: true, suggested, title, filter, out uint type) is not { } picked) return null;
 
         bool table = type == 2 || Path.GetExtension(picked).Equals(".tsv", StringComparison.OrdinalIgnoreCase);
@@ -1226,9 +1228,10 @@ internal static unsafe class MainWindow
         SetBkColor(dc, ViewBack);
         int lineHeight = Workspace.LineHeight;
         var rect = new RECT { left = 0, top = 0, right = Workspace.Width, bottom = lineHeight };
-        fixed (char* text = "Drop log files here, or press Ctrl+O to open them.")
+        string hint = Strings.DropHint;
+        fixed (char* text = hint)
         {
-            ExtTextOutW(dc, 4, Workspace.Settings.Values.TextOffset, ETO_OPAQUE | ETO_CLIPPED, &rect, text, 51, null);
+            ExtTextOutW(dc, 4, Workspace.Settings.Values.TextOffset, ETO_OPAQUE | ETO_CLIPPED, &rect, text, (uint)hint.Length, null);
         }
 
         return lineHeight;
@@ -1275,7 +1278,7 @@ internal static unsafe class MainWindow
         }
     }
 
-    private const string SettingsFilter = "Lostek settings (*.txt)\0*.txt\0All files (*.*)\0*.*\0\0";
+    private static string SettingsFilter => $"{Strings.FileTypeSettings} (*.txt)\0*.txt\0{Strings.FileTypeAllFiles} (*.*)\0*.*\0\0";
 
     private static IEnumerable<ConfigFile> ConfigFiles => [Workspace.Settings, Workspace.Rules, Workspace.Searches];
 

@@ -14,6 +14,12 @@
     <PublishAot>true</PublishAot>
     <OptimizationPreference>Size</OptimizationPreference>
     <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!-- The interface text is in Strings.resx, in British English, and its translations in
+         Strings.<language>.resx. Invariant mode won't create any culture but the invariant one
+         unless this is off, and the resources need one to say which language to read. -->
+    <NeutralLanguage>en-GB</NeutralLanguage>
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <StackTraceSupport>false</StackTraceSupport>
 
@@ -25,6 +31,18 @@
   <ItemGroup>
     <Compile Remove="tests/**" />
     <InternalsVisibleTo Include="Lostek.Tests" />
+  </ItemGroup>
+
+  <!-- A Strings class with a property per string, generated at build time, so a mistyped name
+       is a compile error. Native AOT compiles each language's resources into the exe. -->
+  <ItemGroup>
+    <EmbeddedResource Update="Strings.resx">
+      <Generator>MSBuild:Compile</Generator>
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>Lostek</StronglyTypedNamespace>
+      <StronglyTypedClassName>Strings</StronglyTypedClassName>
+      <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>

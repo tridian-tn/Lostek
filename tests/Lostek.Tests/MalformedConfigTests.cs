@@ -38,12 +38,13 @@ public class ConfigTextTests
         try
         {
             File.WriteAllText(path, new string('x', 2000));
-            Assert.Null(ConfigText.Read(path, out string? problem, maxBytes: 1000));
-            Assert.Equal("too big to be one of Lostek's files (2 KB)", problem);
+            Assert.Null(ConfigText.Read(path, out var problem, maxBytes: 1000));
+            Assert.Equal(new ConfigProblem(TooBig: true, 2000), problem);
+            Assert.Equal("2 KB", problem?.Size);
 
             File.WriteAllBytes(path, [0x89, 0x50, 0x4E, 0x47, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48]);
             Assert.Null(ConfigText.Read(path, out problem));
-            Assert.Equal("not a text file", problem);
+            Assert.Equal(new ConfigProblem(TooBig: false, 10), problem);
 
             File.WriteAllText(path, "wrap = on\n");
             Assert.Equal("wrap = on\n", ConfigText.Read(path, out problem)?.Text);
@@ -114,7 +115,7 @@ public sealed class MalformedConfigTests : IDisposable
         var settings = new Settings();
 
         Assert.Equal(SettingsValues.Defaults, settings.Values);
-        Assert.Equal("settings.txt is not a text file, so it's on its defaults", settings.Describe());
+        Assert.Equal("settings.txt isn't a text file, so it's on its defaults", settings.Describe());
     }
 
     [Fact]
@@ -175,7 +176,7 @@ public sealed class MalformedConfigTests : IDisposable
         File.WriteAllBytes(Path.Combine(_folder, "searches.txt"), [0x00, 0x01, 0x00, 0x02]);
         var searches = new SavedSearches();
 
-        Assert.Equal("searches.txt is not a text file: put it right, or delete it to start again.", searches.Add(new SavedSearch("x", "x", false, false, false)));
+        Assert.Equal("searches.txt isn't a text file: put it right, or delete it to start again.", searches.Add(new SavedSearch("x", "x", false, false, false)));
     }
 
     [Fact]

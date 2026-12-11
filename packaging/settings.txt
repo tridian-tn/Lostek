@@ -28,3 +28,7 @@ restore-session = on
 
 # Whether to show the toolbar (on or off).
 toolbar = on
+
+# The language for Lostek's text: auto to follow Windows, or one such as en-GB or
+# en-US. A change takes effect when Lostek next starts.
+language = auto

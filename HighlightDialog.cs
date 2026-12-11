@@ -42,30 +42,33 @@ internal static unsafe class HighlightDialog
     // share the width, but the right pane never gets less than it needs for its colour rows.
     private const int Margin = 12;
     private const int Gap = 18;
-    private const int LeastRightWidth = 300;
     private const int RowHeight = 23;
-    private const int LabelWidth = 86;
     private const int ButtonWidth = 80;
     private const int StartWidth = 1184;
     private const int StartHeight = 400;
     private const int LeastWidth = 600;
     private const int LeastHeight = 360;
 
+    // The label column beside the colours and style, measured from its labels when the window
+    // opens, and the narrowest the right pane can be for everything in it to fit.
+    private static int _labelWidth = 86;
+    private static int _leastRightWidth = 300;
+
     /// <summary>
     /// The colours in the lists: black to white through seven greys, which suit quietening the
-    /// lines that don't matter; the basic colours, by their usual web names, and the deep red the
-    /// default rules use for fatal errors; and pale ones that suit a background. Default comes before them, and Custom
-    /// after, for a colour picked with the colour dialog.
+    /// lines that don't matter; the basic colours, by their usual web names, and the deep red
+    /// the default rules use for fatal errors; and pale ones that suit a background. Default
+    /// comes before them, and Custom after, for a colour picked with the colour dialog.
     /// </summary>
     private static readonly (string Name, uint Colour)[] Palette =
     [
-        ("Black", Rgb(0x000000)), ("Grey 1", Rgb(0x202020)), ("Grey 2", Rgb(0x404040)), ("Grey 3", Rgb(0x606060)), ("Grey 4", Rgb(0x808080)),
-        ("Grey 5", Rgb(0xA0A0A0)), ("Grey 6", Rgb(0xC0C0C0)), ("Grey 7", Rgb(0xE0E0E0)), ("White", Rgb(0xFFFFFF)),
-        ("Maroon", Rgb(0x800000)), ("Deep red", Rgb(0xC02020)), ("Red", Rgb(0xFF0000)),
-        ("Olive", Rgb(0x808000)), ("Yellow", Rgb(0xFFFF00)), ("Green", Rgb(0x008000)), ("Lime", Rgb(0x00FF00)),
-        ("Teal", Rgb(0x008080)), ("Cyan", Rgb(0x00FFFF)), ("Navy", Rgb(0x000080)), ("Blue", Rgb(0x0000FF)),
-        ("Purple", Rgb(0x800080)), ("Magenta", Rgb(0xFF00FF)),
-        ("Pale red", Rgb(0xFFC8C8)), ("Pale yellow", Rgb(0xFFF0AA)), ("Pale green", Rgb(0xC8F0C8)), ("Pale blue", Rgb(0xC8DCFF)),
+        (Strings.ColourBlack, Rgb(0x000000)), (Grey(1), Rgb(0x202020)), (Grey(2), Rgb(0x404040)), (Grey(3), Rgb(0x606060)), (Grey(4), Rgb(0x808080)),
+        (Grey(5), Rgb(0xA0A0A0)), (Grey(6), Rgb(0xC0C0C0)), (Grey(7), Rgb(0xE0E0E0)), (Strings.ColourWhite, Rgb(0xFFFFFF)),
+        (Strings.ColourMaroon, Rgb(0x800000)), (Strings.ColourDeepRed, Rgb(0xC02020)), (Strings.ColourRed, Rgb(0xFF0000)),
+        (Strings.ColourOlive, Rgb(0x808000)), (Strings.ColourYellow, Rgb(0xFFFF00)), (Strings.ColourGreen, Rgb(0x008000)), (Strings.ColourLime, Rgb(0x00FF00)),
+        (Strings.ColourTeal, Rgb(0x008080)), (Strings.ColourCyan, Rgb(0x00FFFF)), (Strings.ColourNavy, Rgb(0x000080)), (Strings.ColourBlue, Rgb(0x0000FF)),
+        (Strings.ColourPurple, Rgb(0x800080)), (Strings.ColourMagenta, Rgb(0xFF00FF)),
+        (Strings.ColourPaleRed, Rgb(0xFFC8C8)), (Strings.ColourPaleYellow, Rgb(0xFFF0AA)), (Strings.ColourPaleGreen, Rgb(0xC8F0C8)), (Strings.ColourPaleBlue, Rgb(0xC8DCFF)),
     ];
 
     // Custom comes after Default and the list's colours.
@@ -82,6 +85,8 @@ internal static unsafe class HighlightDialog
     ];
 
     private static readonly DialogFrame Frame = new();
+
+    private static string Grey(int shade) => string.Format(Strings.ColourGrey, shade);
 
     // The colour dialog's custom colours, kept while Lostek's open.
     private static readonly uint[] CustomColours = Suggested.Select(Rgb).ToArray();
@@ -115,7 +120,10 @@ internal static unsafe class HighlightDialog
         _editFile = editFile;
         _document = workspace.Rules.ReadDocument();
         _selected = _document.Entries.Count > 0 ? 0 : -1;
-        if (!Frame.Create(owner, "Lostek.Highlighting", &Proc, "Highlight rules", StartWidth, StartHeight, (LeastWidth, LeastHeight))) return;
+        _labelWidth = Math.Max(60, DialogFrame.Widest(Strings.HighlightTextColour, Strings.HighlightBackground, Strings.HighlightStyle) + 10);
+        _leastRightWidth = Math.Max(_labelWidth + 176 + 30, DialogFrame.Widest(Strings.MatchCase, Strings.HighlightInvertMatch, Strings.HighlightLookFor) + 24);
+        int leastWidth = Math.Max(LeastWidth, 2 * Margin + Gap + 240 + _leastRightWidth);
+        if (!Frame.Create(owner, "Lostek.Highlighting", &Proc, Strings.HighlightTitle, Math.Max(StartWidth, leastWidth), StartHeight, (leastWidth, LeastHeight))) return;
 
         MakeStyleFonts();
         AddControls();
@@ -133,20 +141,20 @@ internal static unsafe class HighlightDialog
     /// </summary>
     private static void AddControls()
     {
-        Frame.Add("STATIC", "Rules (the first match wins):", SS_LEFT | SS_ENDELLIPSIS, RulesLabelId, 0, 0, 0, 0);
+        Frame.Add("STATIC", Strings.HighlightRules, SS_LEFT | SS_ENDELLIPSIS, RulesLabelId, 0, 0, 0, 0);
         Frame.Add("LISTBOX", null, LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP, RulesId, 0, 0, 0, 0, WS_EX_CLIENTEDGE);
-        Frame.Add("BUTTON", "New rule", BS_PUSHBUTTON | WS_TABSTOP, AddId, 0, 0, 0, 0);
-        Frame.Add("BUTTON", "Remove", BS_PUSHBUTTON | WS_TABSTOP, DeleteId, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.HighlightNewRule, BS_PUSHBUTTON | WS_TABSTOP, AddId, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.HighlightRemove, BS_PUSHBUTTON | WS_TABSTOP, DeleteId, 0, 0, 0, 0);
         Frame.Add("BUTTON", "▲", BS_PUSHBUTTON | WS_TABSTOP, UpId, 0, 0, 0, 0);
         Frame.Add("BUTTON", "▼", BS_PUSHBUTTON | WS_TABSTOP, DownId, 0, 0, 0, 0);
 
-        Frame.Add("STATIC", "Look for:", SS_LEFT, LookForLabelId, 0, 0, 0, 0);
+        Frame.Add("STATIC", Strings.HighlightLookFor, SS_LEFT, LookForLabelId, 0, 0, 0, 0);
         Frame.Add("EDIT", null, ES_AUTOHSCROLL | WS_TABSTOP, TextId, 0, 0, 0, 0, WS_EX_CLIENTEDGE);
-        Frame.Add("BUTTON", "Match case", BS_AUTOCHECKBOX | WS_TABSTOP, MatchCaseId, 0, 0, 0, 0);
-        Frame.Add("BUTTON", "Invert match", BS_AUTOCHECKBOX | WS_TABSTOP, InvertId, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.MatchCase, BS_AUTOCHECKBOX | WS_TABSTOP, MatchCaseId, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.HighlightInvertMatch, BS_AUTOCHECKBOX | WS_TABSTOP, InvertId, 0, 0, 0, 0);
 
         // Each colour: a list of colours drawn as swatches, and ... for any colour at all.
-        foreach (var (label, text, list, pick) in new[] { (ForeLabelId, "Text:", ForeId, ForePickId), (BackLabelId, "Background:", BackId, BackPickId) })
+        foreach (var (label, text, list, pick) in new[] { (ForeLabelId, Strings.HighlightTextColour, ForeId, ForePickId), (BackLabelId, Strings.HighlightBackground, BackId, BackPickId) })
         {
             Frame.Add("STATIC", text, SS_LEFT | SS_CENTERIMAGE, label, 0, 0, 0, 0);
             nint colours = Frame.Add("COMBOBOX", null, CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | WS_VSCROLL | WS_TABSTOP, list, 0, 0, 0, 0);
@@ -155,20 +163,20 @@ internal static unsafe class HighlightDialog
         }
 
         // The style, as toggles each drawn in its own style.
-        Frame.Add("STATIC", "Style:", SS_LEFT | SS_CENTERIMAGE, StyleLabelId, 0, 0, 0, 0);
-        foreach (var (id, letter, index) in new[] { (BoldId, "B", 0), (ItalicId, "I", 1), (UnderlineId, "U", 2), (StrikeoutId, "S", 3) })
+        Frame.Add("STATIC", Strings.HighlightStyle, SS_LEFT | SS_CENTERIMAGE, StyleLabelId, 0, 0, 0, 0);
+        foreach (var (id, letter, index) in new[] { (BoldId, Strings.StyleBold, 0), (ItalicId, Strings.StyleItalic, 1), (UnderlineId, Strings.StyleUnderline, 2), (StrikeoutId, Strings.StyleStrikethrough, 3) })
         {
             nint toggle = Frame.Add("BUTTON", letter, BS_AUTOCHECKBOX | BS_PUSHLIKE | WS_TABSTOP, id, 0, 0, 0, 0);
             SendMessageW(toggle, WM_SETFONT, StyleFonts[index], 0);
         }
 
-        Frame.Add("STATIC", "Preview:", SS_LEFT, PreviewLabelId, 0, 0, 0, 0);
+        Frame.Add("STATIC", Strings.HighlightPreview, SS_LEFT, PreviewLabelId, 0, 0, 0, 0);
         Frame.Add("STATIC", null, SS_OWNERDRAW, PreviewId, 0, 0, 0, 0);
 
-        Frame.Add("BUTTON", "Edit file...", BS_PUSHBUTTON | WS_TABSTOP, EditFileId, 0, 0, 0, 0);
-        Frame.Add("BUTTON", "OK", BS_DEFPUSHBUTTON | WS_TABSTOP, IDOK, 0, 0, 0, 0);
-        Frame.Add("BUTTON", "Cancel", BS_PUSHBUTTON | WS_TABSTOP, IDCANCEL, 0, 0, 0, 0);
-        Frame.Add("BUTTON", "Apply", BS_PUSHBUTTON | WS_TABSTOP, ApplyId, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.ButtonEditFile, BS_PUSHBUTTON | WS_TABSTOP, EditFileId, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.ButtonOK, BS_DEFPUSHBUTTON | WS_TABSTOP, IDOK, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.ButtonCancel, BS_PUSHBUTTON | WS_TABSTOP, IDCANCEL, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.ButtonApply, BS_PUSHBUTTON | WS_TABSTOP, ApplyId, 0, 0, 0, 0);
 
         SetFocus(Frame.Item(RulesId));
     }
@@ -184,7 +192,7 @@ internal static unsafe class HighlightDialog
 
         var (width, height) = Frame.ClientSize();
         int buttonsTop = height - Margin - RowHeight;
-        int rightWidth = Math.Max(LeastRightWidth, (width - 2 * Margin - Gap) / 2);
+        int rightWidth = Math.Max(_leastRightWidth, (width - 2 * Margin - Gap) / 2);
         int paneWidth = width - 2 * Margin - Gap - rightWidth;
         int right = Margin + paneWidth + Gap;
 
@@ -211,15 +219,15 @@ internal static unsafe class HighlightDialog
         foreach (var (label, list, pick) in new[] { (ForeLabelId, ForeId, ForePickId), (BackLabelId, BackId, BackPickId) })
         {
             // A drop-down list's height is how far it drops.
-            Frame.Place(label, right, top, LabelWidth, RowHeight);
-            Frame.Place(list, right + LabelWidth, top, 170, RowHeight * 20);
-            Frame.Place(pick, right + LabelWidth + 176, top, 30, RowHeight);
+            Frame.Place(label, right, top, _labelWidth, RowHeight);
+            Frame.Place(list, right + _labelWidth, top, 170, RowHeight * 20);
+            Frame.Place(pick, right + _labelWidth + 176, top, 30, RowHeight);
             top += RowHeight + 8;
         }
 
         top += 4;
-        Frame.Place(StyleLabelId, right, top, LabelWidth, 26);
-        int x = right + LabelWidth;
+        Frame.Place(StyleLabelId, right, top, _labelWidth, 26);
+        int x = right + _labelWidth;
         foreach (int id in (ReadOnlySpan<int>)[BoldId, ItalicId, UnderlineId, StrikeoutId])
         {
             Frame.Place(id, x, top, 30, 26);
@@ -535,7 +543,7 @@ internal static unsafe class HighlightDialog
 
         if (_workspace.Rules.Save(_document) is { } error)
         {
-            Frame.Tell($"Can't save the highlight rules to {_workspace.Rules.Path}\n\n{error}");
+            Frame.Tell(string.Format(Strings.CantSaveRules, _workspace.Rules.Path, error));
             return false;
         }
 
@@ -558,7 +566,7 @@ internal static unsafe class HighlightDialog
         bool selected = (draw->itemState & ODS_SELECTED) != 0;
 
         Chrome.Fill(dc, b.left, b.top, b.right, b.bottom, rule.Back ?? 0xFFFFFF);
-        string text = rule.Needle.Length == 0 ? "New rule: type what to look for" : Describe(rule);
+        string text = rule.Needle.Length == 0 ? Strings.HighlightNewRuleHint : Describe(rule);
         uint colour = rule.Needle.Length == 0 ? 0x808080 : rule.Fore ?? 0x000000;
         nint old = SelectObject(dc, _workspace.FontFor(rule.Style));
         SetBkMode(dc, TRANSPARENT);
@@ -582,7 +590,7 @@ internal static unsafe class HighlightDialog
     private static string Describe(HighlightRule rule)
     {
         string text = char.IsWhiteSpace(rule.Needle[0]) || char.IsWhiteSpace(rule.Needle[^1]) ? $"\"{rule.Needle}\"" : rule.Needle;
-        if (rule.Invert) text = $"not {text}";
+        if (rule.Invert) text = string.Format(Strings.HighlightNot, text);
         return rule.MatchCase ? $"{text}  (Aa)" : text;
     }
 
@@ -606,7 +614,7 @@ internal static unsafe class HighlightDialog
         string name;
         if (index == 0)
         {
-            (colour, name) = (fore ? 0x000000u : 0xFFFFFFu, "Default");
+            (colour, name) = (fore ? 0x000000u : 0xFFFFFFu, Strings.ColourDefault);
         }
         else if (index < CustomIndex)
         {
@@ -616,7 +624,7 @@ internal static unsafe class HighlightDialog
         {
             uint? own = Chosen is { } rule ? (fore ? rule.Fore : rule.Back) : null;
             bool isOwn = own is { } c && !Array.Exists(Palette, entry => entry.Colour == c);
-            (colour, name) = isOwn ? (own, $"Custom ({HighlightRule.Colour(own)})") : (null, "Custom...");
+            (colour, name) = isOwn ? (own, string.Format(Strings.ColourCustom, HighlightRule.Colour(own))) : (null, Strings.ColourCustomPick);
         }
 
         int pad = Frame.Scale(3);
@@ -646,7 +654,7 @@ internal static unsafe class HighlightDialog
         Chrome.Outline(dc, b.left, b.top, b.right, b.bottom, 0xA0A0A0);
         if (Chosen is not { } rule || rule.Needle.Length == 0) return;
 
-        string[] lines = [$"09:41:07  {rule.Needle} in request 4127", "09:41:08  request 4128 done"];
+        string[] lines = [string.Format(Strings.HighlightPreviewMatch, rule.Needle), Strings.HighlightPreviewOther];
         int lineHeight = _workspace.LineHeight + Frame.Scale(2);
         int y = b.top + Frame.Scale(6);
         nint old = SelectObject(dc, _workspace.Font);

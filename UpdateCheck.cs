@@ -27,11 +27,11 @@ internal sealed record UpdateResult(Version? Latest, string? ReleaseUrl, bool Re
     /// <returns>The message, and the page to offer (null when there's nothing to offer)</returns>
     public UpdateAdvice Advise(Version running)
     {
-        if (!Reached) return new($"Couldn't reach the update check. Lostek {Tag(running)} is what's running.", null);
-        if (Latest is not { } latest) return new($"There are no Lostek releases yet. Lostek {Tag(running)} is what's running.", null);
-        if (latest <= ThreeParts(running)) return new($"Lostek {Tag(running)} is the latest.", null);
+        if (!Reached) return new(string.Format(Strings.UpdateUnreachable, Tag(running)), null);
+        if (Latest is not { } latest) return new(string.Format(Strings.UpdateNoReleases, Tag(running)), null);
+        if (latest <= ThreeParts(running)) return new(string.Format(Strings.UpdateLatest, Tag(running)), null);
 
-        return new($"Lostek {Tag(latest)} is available. You have {Tag(running)}.\n\nOpen the release page?", ReleaseUrl ?? UpdateCheck.ReleasesPage);
+        return new(string.Format(Strings.UpdateAvailable, Tag(latest), Tag(running)), ReleaseUrl ?? UpdateCheck.ReleasesPage);
     }
 
     /// <summary>

@@ -301,7 +301,7 @@ internal sealed unsafe class LogView : IDisposable
     /// </summary>
     /// <returns>The title, without the app's name</returns>
     public string Title() =>
-        $"{Name} ({FormatSize(_file.Length)}{EncodingLabel()}){(_follow ? " - following" : "")}{(IsMissing ? " - missing" : "")} - {System.IO.Path.GetDirectoryName(_file.Path)}";
+        $"{Name} ({Size(_file.Length)}{EncodingLabel()}){(_follow ? Strings.TitleFollowing : "")}{(IsMissing ? Strings.TitleMissing : "")} - {System.IO.Path.GetDirectoryName(_file.Path)}";
 
     /// <summary>
     /// Sets the scroll bar for this tab, when it's the one on show.
@@ -1074,15 +1074,19 @@ internal sealed unsafe class LogView : IDisposable
     /// </summary>
     private string EncodingLabel()
     {
-        if (_file.ChosenEncoding is { } chosen) return $", {TextEncodings.Label(chosen)}, chosen";
+        if (_file.ChosenEncoding is { } chosen) return string.Format(Strings.EncodingChosen, TextEncodings.Label(chosen));
         return _file.Encoding == TextEncoding.Utf8 ? "" : $", {TextEncodings.Label(_file.Encoding)}";
     }
 
-    private static string FormatSize(long bytes) => bytes switch
+    /// <summary>
+    /// Describes a file's size, for the title: to a tenth of a kilobyte, megabyte or gigabyte, or
+    /// in bytes under a kilobyte.
+    /// </summary>
+    private static string Size(long bytes) => bytes switch
     {
-        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.0} GB",
-        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.0} MB",
-        >= 1L << 10 => $"{bytes / (double)(1L << 10):0.0} KB",
-        _ => $"{bytes} bytes",
+        >= 1L << 30 => string.Format(Strings.SizeGigabytes, (bytes / (double)(1L << 30)).ToString("0.0")),
+        >= 1L << 20 => string.Format(Strings.SizeMegabytes, (bytes / (double)(1L << 20)).ToString("0.0")),
+        >= 1L << 10 => string.Format(Strings.SizeKilobytes, (bytes / (double)(1L << 10)).ToString("0.0")),
+        _ => Language.Plural(bytes, Strings.SizeBytesOne, Strings.SizeBytesOther),
     };
 }

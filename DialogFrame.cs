@@ -247,4 +247,27 @@ internal sealed unsafe class DialogFrame
     }
 
     public int Scale(int pixels) => (int)(pixels * Dpi / 96);
+
+    /// <summary>
+    /// Measures the widest of some text in the dialogs' font, so labels can be given the room a
+    /// translation needs rather than English's.
+    /// </summary>
+    /// <param name="texts">The text</param>
+    /// <returns>The widest's width, in pixels at 96 DPI</returns>
+    public static int Widest(params string[] texts)
+    {
+        nint dc = CreateCompatibleDC(0);
+        nint font;
+        fixed (char* face = "Segoe UI")
+        {
+            font = CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, face);
+        }
+
+        nint old = SelectObject(dc, font);
+        int widest = texts.Max(text => Chrome.TextWidth(dc, text));
+        SelectObject(dc, old);
+        DeleteObject(font);
+        DeleteDC(dc);
+        return widest;
+    }
 }

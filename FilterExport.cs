@@ -54,6 +54,6 @@ internal static class FilterExport
         var invalid = Path.GetInvalidFileNameChars();
         string safe = new string(pattern.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim(' ', '.');
         if (safe.Length > MostPatternChars) safe = safe[..MostPatternChars].TrimEnd(' ', '.');
-        return $"{Path.GetFileNameWithoutExtension(logName)} - {(exclude ? "not " : "")}{safe}";
+        return string.Format(exclude ? Strings.ExportNameExcluded : Strings.ExportName, Path.GetFileNameWithoutExtension(logName), safe);
     }
 }

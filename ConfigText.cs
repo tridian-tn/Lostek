@@ -18,25 +18,25 @@ internal static class ConfigText
     /// Reads a file's text.
     /// </summary>
     /// <param name="path">The file</param>
-    /// <param name="problem">What's wrong with it as a whole, in words, if it can't be used; null otherwise</param>
+    /// <param name="problem">What's wrong with it as a whole, if it can't be used; null otherwise</param>
     /// <param name="maxBytes">The most it can be</param>
     /// <returns>Its text, and the encoding to write it back in; null if it's too big or isn't text</returns>
     /// <exception cref="IOException">The file can't be read</exception>
     /// <exception cref="UnauthorizedAccessException">The file can't be read</exception>
-    public static (string Text, Encoding Encoding)? Read(string path, out string? problem, int maxBytes = MaxBytes)
+    public static (string Text, Encoding Encoding)? Read(string path, out ConfigProblem? problem, int maxBytes = MaxBytes)
     {
         problem = null;
         long length = new FileInfo(path).Length;
         if (length > maxBytes)
         {
-            problem = $"too big to be one of Lostek's files ({Size(length)})";
+            problem = new ConfigProblem(TooBig: true, length);
             return null;
         }
 
         var (text, encoding) = Decode(File.ReadAllBytes(path));
         if (text.Contains('\0'))
         {
-            problem = "not a text file";
+            problem = new ConfigProblem(TooBig: false, length);
             return null;
         }
 
@@ -96,5 +96,19 @@ internal static class ConfigText
         return null;
     }
 
-    private static string Size(long bytes) => bytes >= 1L << 20 ? $"{bytes / (double)(1L << 20):0} MB" : $"{bytes / 1024.0:0} KB";
+}
+
+/// <summary>
+/// Why a config file couldn't be used at all.
+/// </summary>
+/// <param name="TooBig">Whether it's too big; otherwise it isn't text</param>
+/// <param name="Bytes">How big it is</param>
+internal readonly record struct ConfigProblem(bool TooBig, long Bytes)
+{
+    /// <summary>
+    /// Gets the file's size, to the nearest megabyte or kilobyte, for saying it's too big.
+    /// </summary>
+    public string Size => Bytes >= 1L << 20
+        ? string.Format(Strings.SizeMegabytes, (Bytes / (double)(1L << 20)).ToString("0"))
+        : string.Format(Strings.SizeKilobytes, (Bytes / 1024.0).ToString("0"));
 }

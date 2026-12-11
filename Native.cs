@@ -80,6 +80,8 @@ internal static unsafe class Native
     public const int TRANSPARENT = 1, NULL_PEN = 8, COLOR_BTNFACE = 15, COLOR_WINDOW = 5;
 
     // The Settings window: its frame, its controls, and their messages.
+    public const uint MUI_LANGUAGE_NAME = 0x8;
+    public const int LOCALE_NAME_MAX_LENGTH = 85;
     public const uint WS_THICKFRAME = 0x00040000, WS_MAXIMIZEBOX = 0x00010000, WM_GETMINMAXINFO = 0x0024, MONITOR_DEFAULTTONEAREST = 2;
     public const uint WS_CAPTION = 0x00C00000, WS_SYSMENU = 0x00080000, WS_TABSTOP = 0x00010000, WS_GROUP = 0x00020000, WS_POPUP = 0x80000000;
     public const uint WS_EX_DLGMODALFRAME = 0x0001, WS_EX_CLIENTEDGE = 0x0200, WS_EX_CONTROLPARENT = 0x00010000;
@@ -435,6 +437,8 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern nint GetSysColorBrush(int index);
     [DllImport("user32", ExactSpelling = true)] public static extern int SetForegroundWindow(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] public static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern int GetUserPreferredUILanguages(uint flags, uint* count, char* buffer, uint* size);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern int GetUserDefaultLocaleName(char* name, int size);
     [DllImport("user32", ExactSpelling = true)] public static extern int GetMonitorInfoW(nint monitor, MONITORINFO* info);
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetSaveFileNameW(OPENFILENAMEW* ofn);
     [DllImport("kernel32", ExactSpelling = true)] public static extern nint GetModuleHandleW(char* name);
