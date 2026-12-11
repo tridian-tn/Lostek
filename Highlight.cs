@@ -62,11 +62,25 @@ internal sealed class HighlightRules : ConfigFile
     /// <returns>The rules, in file order</returns>
     public static HighlightRule[] Parse(string text, out int badLines)
     {
+        var bad = new List<int>();
+        var rules = Parse(text, bad);
+        badLines = bad.Count;
+        return rules;
+    }
+
+    /// <summary>
+    /// Turns rules text into rules, skipping blank lines and comments.
+    /// </summary>
+    /// <param name="text">The file's contents</param>
+    /// <param name="badLines">Given the number, from 1, of each line that wasn't a comment but couldn't be read</param>
+    /// <returns>The rules, in file order</returns>
+    public static HighlightRule[] Parse(string text, List<int> badLines)
+    {
         var rules = new List<HighlightRule>();
-        badLines = 0;
-        foreach (string raw in text.Split('\n'))
+        string[] lines = text.Split('\n');
+        for (int number = 1; number <= lines.Length; number++)
         {
-            string line = raw.Trim();
+            string line = lines[number - 1].Trim();
             if (line.Length == 0 || line[0] == '#') continue;
 
             string[] parts = line.Split((char[]?)null, 3, StringSplitOptions.RemoveEmptyEntries);
@@ -76,7 +90,7 @@ internal sealed class HighlightRules : ConfigFile
             }
             else
             {
-                badLines++;
+                badLines.Add(number);
             }
         }
 
@@ -85,8 +99,9 @@ internal sealed class HighlightRules : ConfigFile
 
     protected override void Apply(string text)
     {
-        Rules = Parse(text, out int badLines);
-        BadLines = badLines;
+        var bad = new List<int>();
+        Rules = Parse(text, bad);
+        BadLines = bad;
     }
 
     /// <summary>

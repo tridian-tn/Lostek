@@ -268,6 +268,12 @@ internal static unsafe class MainWindow
         }
 
         var session = Session.Load(path);
+        if (session.Paths.Count == 0)
+        {
+            ShowError($"There are no tabs in {path} that Lostek can read, so the tabs you have open are staying as they are.");
+            return;
+        }
+
         CloseAll();
         var failed = OpenSession(session);
         SaveSession();
@@ -425,7 +431,13 @@ internal static unsafe class MainWindow
         Dictionary<string, string> files;
         try
         {
-            files = SettingsBundle.Parse(File.ReadAllText(path), ConfigFile.Names);
+            if (ConfigText.Read(path, out string? problem, ConfigText.MaxBytes * ConfigFile.Names.Count) is not { } read)
+            {
+                ShowError($"{path} isn't a Lostek settings export: it's {problem}.");
+                return;
+            }
+
+            files = SettingsBundle.Parse(read.Text, ConfigFile.Names);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -441,10 +453,33 @@ internal static unsafe class MainWindow
 
         string folder = ConfigFile.Folder;
         string names = string.Join(", ", ConfigFile.Names.Where(files.ContainsKey));
-        if (Ask($"Replace your {names} with the ones in {Path.GetFileName(path)}?\n\nThe ones there now are kept beside them as .bak files, in {folder}") != IDYES) return;
+        if (Ask($"Are you sure you want to replace your {names} with the ones in {Path.GetFileName(path)}?\n\nThe ones there now are kept beside them as .bak files, in {folder}") != IDYES) return;
 
         if (SettingsBundle.Import(folder, files) is { } error) ShowError($"Can't import all the settings into {folder}\n\n{error}");
+        ConfigChanged();
+    }
 
+    /// <summary>
+    /// Puts the settings, highlight rules and saved searches back to their defaults, after asking,
+    /// keeping the ones there now as .bak files. It's the way back from a file that's been saved
+    /// over, or edited into a muddle.
+    /// </summary>
+    public static void ResetSettings()
+    {
+        string folder = ConfigFile.Folder;
+        if (Ask($"Are you sure you want to reset your settings, highlight rules and saved searches to their defaults?\n\nThe ones there now are kept beside them as .bak files, in {folder}") != IDYES) return;
+
+        var defaults = ConfigFiles.ToDictionary(config => Path.GetFileName(config.Path), config => config.DefaultContents);
+        if (SettingsBundle.Import(folder, defaults) is { } error) ShowError($"Can't put all the settings back to their defaults in {folder}\n\n{error}");
+        ConfigChanged();
+    }
+
+    /// <summary>
+    /// Takes in config files that have just been written: new rules, settings and searches, and
+    /// whatever the title says about them.
+    /// </summary>
+    private static void ConfigChanged()
+    {
         if (Workspace.Rules.ReloadIfChanged()) InvalidateRect(_view, null, 0);
         if (Workspace.Settings.ReloadIfChanged()) SettingsChanged();
         ReloadSearches();
@@ -1216,12 +1251,18 @@ internal static unsafe class MainWindow
 
     private static IEnumerable<ConfigFile> ConfigFiles => [Workspace.Settings, Workspace.Rules, Workspace.Searches];
 
+    /// <summary>
+    /// Asks Yes or No before something that replaces the user's files. No is the button Enter
+    /// presses, so going ahead takes a deliberate choice.
+    /// </summary>
+    /// <param name="message">The question</param>
+    /// <returns>IDYES or IDNO</returns>
     private static int Ask(string message)
     {
         fixed (char* text = message)
         fixed (char* caption = "Lostek")
         {
-            return MessageBoxW(_frame, text, caption, MB_ICONQUESTION | MB_YESNO);
+            return MessageBoxW(_frame, text, caption, MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2);
         }
     }
 

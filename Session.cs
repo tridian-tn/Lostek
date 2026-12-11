@@ -143,7 +143,8 @@ internal static class Session
     {
         try
         {
-            var state = File.Exists(path) ? Parse(File.ReadAllText(path)) : SessionState.Empty;
+            // One that's too big or isn't text, as when something's been saved over it, is no session.
+            var state = File.Exists(path) && ConfigText.Read(path, out _) is { } read ? Parse(read.Text) : SessionState.Empty;
             LastWritten[path] = state;
             return state;
         }

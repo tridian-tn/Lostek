@@ -80,15 +80,29 @@ internal sealed class SavedSearches : ConfigFile
     /// <returns>The searches, in file order</returns>
     public static SavedSearch[] Parse(string text, out int badLines)
     {
+        var bad = new List<int>();
+        var searches = Parse(text, bad);
+        badLines = bad.Count;
+        return searches;
+    }
+
+    /// <summary>
+    /// Turns searches text into searches, skipping blank lines and comments.
+    /// </summary>
+    /// <param name="text">The file's contents</param>
+    /// <param name="badLines">Given the number, from 1, of each line that wasn't a comment but couldn't be read</param>
+    /// <returns>The searches, in file order</returns>
+    public static SavedSearch[] Parse(string text, List<int> badLines)
+    {
         var searches = new List<SavedSearch>();
-        badLines = 0;
-        foreach (string raw in text.Split('\n'))
+        string[] lines = text.Split('\n');
+        for (int number = 1; number <= lines.Length; number++)
         {
-            string line = raw.Trim();
+            string line = lines[number - 1].Trim();
             if (line.Length == 0 || line[0] == '#') continue;
 
             if (TryParse(line, out var search)) searches.Add(search);
-            else badLines++;
+            else badLines.Add(number);
         }
 
         return [.. searches];
@@ -106,10 +120,15 @@ internal sealed class SavedSearches : ConfigFile
 
         try
         {
-            string existing = File.Exists(Path) ? File.ReadAllText(Path) : "";
+            // Written back whole, in the encoding it was in, so a line added to a UTF-16 or ANSI file is too.
+            string? problem = null;
+            var read = File.Exists(Path) ? ConfigText.Read(Path, out problem) : ("", new System.Text.UTF8Encoding(false));
+            if (read is not { } file) return $"{System.IO.Path.GetFileName(Path)} is {problem}: put it right, or delete it to start again.";
+
+            string existing = file.Text;
             string newline = existing.Contains("\r\n") || existing.Length == 0 ? "\r\n" : "\n";
             string before = existing.Length == 0 || existing.EndsWith('\n') ? "" : newline;
-            File.AppendAllText(Path, before + search.Format() + newline);
+            File.WriteAllText(Path, existing + before + search.Format() + newline, file.Encoding);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -122,8 +141,9 @@ internal sealed class SavedSearches : ConfigFile
 
     protected override void Apply(string text)
     {
-        Searches = Parse(text, out int badLines);
-        BadLines = badLines;
+        var bad = new List<int>();
+        Searches = Parse(text, bad);
+        BadLines = bad;
     }
 
     private static bool TryParse(string line, out SavedSearch search)

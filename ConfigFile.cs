@@ -16,6 +16,7 @@ internal abstract class ConfigFile
 
     private readonly string _defaultText;
     private DateTime _lastWrite;
+    private bool _missing;
 
     /// <summary>
     /// Works out where the file lives. Nothing's read until the derived class calls <see cref="Load"/>.
@@ -43,7 +44,7 @@ internal abstract class ConfigFile
     {
         try
         {
-            return File.Exists(Path) ? File.ReadAllText(Path) : _defaultText;
+            return File.Exists(Path) && ConfigText.Read(Path, out _) is { } read ? read.Text : _defaultText;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -52,9 +53,37 @@ internal abstract class ConfigFile
     }
 
     /// <summary>
-    /// Gets the number of lines in the file that couldn't be read, so the window can say so.
+    /// Gets what a new file of this kind starts with, with Windows line endings.
     /// </summary>
-    public int BadLines { get; protected set; }
+    public string DefaultContents => _defaultText.ReplaceLineEndings("\r\n");
+
+    /// <summary>
+    /// Gets the lines in the file that weren't comments but couldn't be read, numbered from 1, so
+    /// the window can say where they are.
+    /// </summary>
+    public IReadOnlyList<int> BadLines { get; protected set; } = [];
+
+    /// <summary>
+    /// Gets what's wrong with the file as a whole, in words that follow its name, when it couldn't
+    /// be used at all and the defaults are in use instead; null otherwise.
+    /// </summary>
+    public string? Problem { get; private set; }
+
+    /// <summary>
+    /// Says what's wrong with the file, for the title bar: the whole file, or which lines.
+    /// </summary>
+    /// <returns>The description, or null when nothing is</returns>
+    public string? Describe()
+    {
+        string name = System.IO.Path.GetFileName(Path);
+        if (Problem is not null) return $"{name} is {Problem}, so it's on its defaults";
+        if (BadLines.Count == 0) return null;
+
+        const int MostListed = 3;
+        string lines = string.Join(", ", BadLines.Take(MostListed));
+        string more = BadLines.Count > MostListed ? $" and {BadLines.Count - MostListed:N0} more" : "";
+        return $"{name} line{(BadLines.Count == 1 ? "" : "s")} {lines}{more} can't be read";
+    }
 
     /// <summary>
     /// Gets the folder config files live in: beside the exe for a portable copy, and otherwise the
@@ -72,11 +101,22 @@ internal abstract class ConfigFile
     internal static string? FolderOverride { get; set; }
 
     /// <summary>
-    /// Reads the file again if it's been saved since it was last read.
+    /// Reads the file again if it's been saved since it was last read. A file that's been deleted
+    /// is written out again with its defaults, as on first run, so deleting one resets it.
     /// </summary>
     /// <returns>True if it was read again</returns>
     public bool ReloadIfChanged()
     {
+        if (!File.Exists(Path))
+        {
+            // Once only: if it can't be written back, there's no sense trying again every poll.
+            if (_missing) return false;
+            _missing = true;
+            Load();
+            return true;
+        }
+
+        _missing = false;
         DateTime lastWrite;
         try
         {
@@ -103,7 +143,8 @@ internal abstract class ConfigFile
     protected void Load()
     {
         Apply(_defaultText);
-        BadLines = 0;
+        BadLines = [];
+        Problem = null;
         EnsureExists();
         Reload();
     }
@@ -113,7 +154,10 @@ internal abstract class ConfigFile
         try
         {
             _lastWrite = File.GetLastWriteTimeUtc(Path);
-            Apply(File.ReadAllText(Path));
+            var read = ConfigText.Read(Path, out string? problem);
+            Problem = problem;
+            Apply(read?.Text ?? _defaultText);
+            if (read is null) BadLines = [];
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

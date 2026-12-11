@@ -95,19 +95,13 @@ internal sealed unsafe class Workspace
     }
 
     /// <summary>
-    /// Describes any lines in the config files that couldn't be read, for the title bar.
+    /// Says what's wrong with the config files, for the title bar: which lines can't be read, or
+    /// which files couldn't be used at all.
     /// </summary>
-    /// <returns>The description, or null when there aren't any</returns>
+    /// <returns>The description, or null when nothing is</returns>
     public string? Problems()
     {
-        var files = new (int Bad, string Name)[] { (Rules.BadLines, "highlight.txt"), (Settings.BadLines, "settings.txt"), (Searches.BadLines, "searches.txt") }
-            .Where(file => file.Bad > 0)
-            .ToList();
-        return files.Count switch
-        {
-            0 => null,
-            1 => $"{files[0].Bad} unreadable line(s) in {files[0].Name}",
-            _ => $"unreadable lines: {string.Join(", ", files.Select(file => $"{file.Bad} in {file.Name}"))}",
-        };
+        var problems = new ConfigFile[] { Settings, Rules, Searches }.Select(file => file.Describe()).OfType<string>().ToList();
+        return problems.Count == 0 ? null : string.Join("; ", problems);
     }
 }

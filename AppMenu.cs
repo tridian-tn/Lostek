@@ -21,6 +21,7 @@ internal static unsafe class AppMenu
     private const uint ExportId = 105;
     private const uint ExportSettingsId = 106;
     private const uint ImportSettingsId = 107;
+    private const uint ResetSettingsId = 108;
     private const uint CopyId = 150;
     private const uint SelectAllId = 151;
     private const uint FindId = 152;
@@ -76,6 +77,7 @@ internal static unsafe class AppMenu
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
         Append(_fileMenu, ExportSettingsId, "Export se&ttings...");
         Append(_fileMenu, ImportSettingsId, "&Import settings...");
+        Append(_fileMenu, ResetSettingsId, "&Reset settings...");
         AppendMenuW(_fileMenu, MF_SEPARATOR, 0, null);
         Append(_fileMenu, ExitId, "E&xit\tAlt+F4");
 
@@ -174,6 +176,7 @@ internal static unsafe class AppMenu
             case ExportId: MainWindow.ExportFilterResults(); return true;
             case ExportSettingsId: MainWindow.ExportSettings(); return true;
             case ImportSettingsId: MainWindow.ImportSettings(); return true;
+            case ResetSettingsId: MainWindow.ResetSettings(); return true;
             case CopyId: MainWindow.Copy(); return true;
             case SelectAllId: MainWindow.SelectAll(); return true;
             case FindId: FindBar.Open(); return true;

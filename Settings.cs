@@ -87,16 +87,30 @@ internal sealed class Settings : ConfigFile
     /// <returns>The settings</returns>
     public static SettingsValues Parse(string text, out int badLines)
     {
+        var bad = new List<int>();
+        var values = Parse(text, bad);
+        badLines = bad.Count;
+        return values;
+    }
+
+    /// <summary>
+    /// Reads settings text, starting from the defaults so anything missing or unreadable keeps its default.
+    /// </summary>
+    /// <param name="text">The file's contents</param>
+    /// <param name="badLines">Given the number, from 1, of each line that wasn't a comment but couldn't be read</param>
+    /// <returns>The settings</returns>
+    public static SettingsValues Parse(string text, List<int> badLines)
+    {
         var values = SettingsValues.Defaults;
-        badLines = 0;
-        foreach (string raw in text.Split('\n'))
+        string[] lines = text.Split('\n');
+        for (int number = 1; number <= lines.Length; number++)
         {
-            string line = raw.Trim();
+            string line = lines[number - 1].Trim();
             if (line.Length == 0 || line[0] == '#') continue;
 
             int equals = line.IndexOf('=');
             var updated = equals < 0 ? null : Set(values, line[..equals].Trim().ToLowerInvariant(), line[(equals + 1)..].Trim());
-            if (updated is null) badLines++;
+            if (updated is null) badLines.Add(number);
             else values = updated;
         }
 
@@ -112,8 +126,9 @@ internal sealed class Settings : ConfigFile
     {
         try
         {
-            string text = File.Exists(Path) ? File.ReadAllText(Path) : DefaultText;
-            File.WriteAllText(Path, WithValue(text, "wrap", wrap ? "on" : "off"));
+            // A file that isn't settings at all is left alone, rather than having a line added to it.
+            var read = File.Exists(Path) ? ConfigText.Read(Path, out _) : (DefaultContents, new System.Text.UTF8Encoding(false));
+            if (read is { } file) File.WriteAllText(Path, WithValue(file.Text, "wrap", wrap ? "on" : "off"), file.Encoding);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -153,8 +168,9 @@ internal sealed class Settings : ConfigFile
 
     protected override void Apply(string text)
     {
-        Values = Parse(text, out int badLines);
-        BadLines = badLines;
+        var bad = new List<int>();
+        Values = Parse(text, bad);
+        BadLines = bad;
     }
 
     /// <summary>
