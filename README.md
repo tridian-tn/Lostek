@@ -30,12 +30,12 @@ Neither needs .NET installed.
 - End (or scrolling to the bottom) follows the tail; scrolling up stops following
 - Alt+Z (or View → Wrap long lines, or the toolbar's Wrap) wraps long lines onto the next row, or stops wrapping them. Wrapped lines break after the last space that fits, or at the window's edge when there isn't one. The choice is kept in `state.txt`, which Lostek writes itself for what the menus and toolbar toggle, apart from the settings
 - Ctrl+, opens the Settings window: the font (picked with Windows' font dialog), line spacing, text offset, tab width, which side the tabs go on, the toolbar and reopening the last tabs. OK or Apply takes effect straight away
-- Ctrl+H opens the highlight rules in your .txt editor, as **View → Edit settings file** does the settings; saving either applies the change straight away
+- Ctrl+H opens the highlight rules in your .txt editor, as the Settings window's **Edit file** does the settings; saving either applies the change straight away
 - Copes with the file being truncated, or renamed and recreated (log rotation), and never locks it
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16. If it guesses wrong, **View → Encoding** sets a tab's encoding by hand, and the session remembers it
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Export filter results, Export settings, Import settings, Reset settings, Exit), **Edit** (Copy, Select all, Find, Find next, Find previous, Saved searches), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Filter pane, Encoding, Edit highlight rules, Settings, Edit settings file) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Export filter results, Export settings, Import settings, Reset settings, Exit), **Edit** (Copy, Select all, Find, Find next, Find previous, Saved searches), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Filter pane, Encoding, Edit highlight rules, Settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
 ## Settings, highlight rules and saved searches
 

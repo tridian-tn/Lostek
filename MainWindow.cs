@@ -360,7 +360,10 @@ internal static unsafe class MainWindow
         if (!SetClipboardText(text)) ShowError("Couldn't put the text on the clipboard. Another program may be holding it; try again.");
     }
 
-    public static void EditSettings() => Edit(Workspace.Settings);
+    /// <summary>
+    /// Opens settings.txt in the .txt editor, for the Settings window's Edit file button.
+    /// </summary>
+    private static void EditSettings() => Edit(Workspace.Settings);
 
     /// <summary>
     /// Shows the Settings window, which writes what's changed to settings.txt and has every tab
