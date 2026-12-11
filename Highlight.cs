@@ -314,7 +314,7 @@ internal sealed class HighlightRules : ConfigFile
             return ErrorText.Describe(e);
         }
 
-        ReloadIfChanged();
+        Reload();
         return null;
     }
 

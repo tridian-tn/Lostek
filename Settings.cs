@@ -134,7 +134,7 @@ internal sealed class Settings : ConfigFile
             if (wrap is null) return null;
 
             File.WriteAllText(Path, text, file.Encoding);
-            ReloadIfChanged();
+            Reload();
             return wrap;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -208,7 +208,7 @@ internal sealed class Settings : ConfigFile
             return ErrorText.Describe(e);
         }
 
-        ReloadIfChanged();
+        Reload();
         return null;
     }
 

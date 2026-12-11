@@ -510,9 +510,9 @@ internal static unsafe class MainWindow
     /// </summary>
     private static void ConfigChanged()
     {
-        if (Workspace.Rules.ReloadIfChanged()) InvalidateRect(_view, null, 0);
-        if (Workspace.Settings.ReloadIfChanged()) SettingsChanged();
-        ReloadSearches();
+        if (Workspace.Rules.Reload()) InvalidateRect(_view, null, 0);
+        if (Workspace.Settings.Reload()) SettingsChanged();
+        if (Workspace.Searches.Reload()) UpdateTitle();
         FilterPane.Redraw();
         UpdateTitle();
     }

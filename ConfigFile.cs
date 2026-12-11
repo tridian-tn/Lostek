@@ -149,7 +149,13 @@ internal abstract class ConfigFile
         Reload();
     }
 
-    private bool Reload()
+    /// <summary>
+    /// Reads the file now, whether or not its last-write time has moved. Lostek's own writes call
+    /// this: on some file systems, a write soon after another can leave the time where it was, so
+    /// <see cref="ReloadIfChanged"/> wouldn't see it.
+    /// </summary>
+    /// <returns>True if it was read</returns>
+    public bool Reload()
     {
         try
         {

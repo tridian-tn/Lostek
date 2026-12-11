@@ -230,3 +230,48 @@ public sealed class HighlightSaveTests : IDisposable
         Assert.Equal("FFC8C8  -       café\r\n-       -       crème\r\n", System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(path)));
     }
 }
+
+// Points the config folder elsewhere, so it can't run alongside the other classes that do.
+[Collection("Config folder")]
+public sealed class QuickSaveTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "lostek-quicksave-" + Guid.NewGuid().ToString("N"));
+
+    public QuickSaveTests()
+    {
+        Directory.CreateDirectory(_folder);
+        ConfigFile.FolderOverride = _folder;
+    }
+
+    public void Dispose()
+    {
+        ConfigFile.FolderOverride = null;
+        Directory.Delete(_folder, true);
+    }
+
+    [Fact]
+    public void SavesInQuickSuccession_AreEachReadBack()
+    {
+        // Windows' clock moves on in steps of about 15 ms, so saves this close together share a
+        // last-write time, and only reading back regardless of it picks each one up.
+        var rules = new HighlightRules();
+        for (int i = 0; i < 50; i++)
+        {
+            var document = rules.ReadDocument();
+            document.Entries[0].Rule = document.Entries[0].Rule with { Bold = i % 2 == 0 };
+            Assert.Null(rules.Save(document));
+            Assert.Equal(i % 2 == 0, rules.Rules[0].Bold);
+        }
+    }
+
+    [Fact]
+    public void SettingsSetInQuickSuccession_AreEachReadBack()
+    {
+        var settings = new Settings();
+        for (int i = 0; i < 50; i++)
+        {
+            Assert.Null(settings.SetValues([("tab-width", (i % 2 == 0 ? 8 : 4).ToString())]));
+            Assert.Equal(i % 2 == 0 ? 8 : 4, settings.Values.TabWidth);
+        }
+    }
+}
