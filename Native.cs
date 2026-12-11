@@ -77,7 +77,21 @@ internal static unsafe class Native
     // GDI
     public const uint ETO_OPAQUE = 0x2, ETO_CLIPPED = 0x4;
     public const uint DT_LEFT = 0x0, DT_CENTER = 0x1, DT_VCENTER = 0x4, DT_SINGLELINE = 0x20, DT_NOPREFIX = 0x800, DT_END_ELLIPSIS = 0x8000;
-    public const int TRANSPARENT = 1, NULL_PEN = 8, COLOR_BTNFACE = 15;
+    public const int TRANSPARENT = 1, NULL_PEN = 8, COLOR_BTNFACE = 15, COLOR_WINDOW = 5;
+
+    // The Settings window: its frame, its controls, and their messages.
+    public const uint WS_CAPTION = 0x00C00000, WS_SYSMENU = 0x00080000, WS_TABSTOP = 0x00010000, WS_GROUP = 0x00020000, WS_POPUP = 0x80000000;
+    public const uint WS_EX_DLGMODALFRAME = 0x0001, WS_EX_CLIENTEDGE = 0x0200, WS_EX_CONTROLPARENT = 0x00010000;
+    public const uint BS_PUSHBUTTON = 0x0, BS_DEFPUSHBUTTON = 0x1, BS_AUTOCHECKBOX = 0x3, CBS_DROPDOWNLIST = 0x3, ES_RIGHT = 0x2;
+    public const uint SS_LEFT = 0x0, SS_CENTERIMAGE = 0x200, SS_ENDELLIPSIS = 0x4000;
+    public const uint UDS_SETBUDDYINT = 0x2, UDS_ALIGNRIGHT = 0x4, UDS_AUTOBUDDY = 0x10, UDS_ARROWKEYS = 0x20, UDS_NOTHOUSANDS = 0x80;
+    public const uint BM_GETCHECK = 0x00F0, BM_SETCHECK = 0x00F1, BST_CHECKED = 1, BN_CLICKED = 0;
+    public const uint CB_ADDSTRING = 0x0143, CB_GETCURSEL = 0x0147, CB_SETCURSEL = 0x014E;
+    public const uint UDM_SETRANGE32 = 0x046F, UDM_SETPOS32 = 0x0471, UDM_GETPOS32 = 0x0472;
+    public const uint WM_CTLCOLORSTATIC = 0x0138, WM_CTLCOLORBTN = 0x0135, WM_NEXTDLGCTL = 0x0028;
+    public const int IDOK = 1, IDCANCEL = 2;
+    public const uint ICC_STANDARD_CLASSES = 0x4000, ICC_UPDOWN_CLASS = 0x10;
+    public const uint CF_SCREENFONTS = 0x1, CF_INITTOLOGFONTSTRUCT = 0x40, CF_LIMITSIZE = 0x2000, CF_NOVERTFONTS = 0x01000000, CF_NOSCRIPTSEL = 0x00800000;
     public const uint DEFAULT_PITCH = 0, FF_SWISS = 0x20;
     public const uint SRCCOPY = 0x00CC0020;
     public const uint DEFAULT_CHARSET = 1, CLEARTYPE_QUALITY = 5, FIXED_PITCH = 1, FF_MODERN = 0x30;
@@ -106,6 +120,53 @@ internal static unsafe class Native
 
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT { public int x, y; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct LOGFONTW
+    {
+        public int lfHeight;
+        public int lfWidth;
+        public int lfEscapement;
+        public int lfOrientation;
+        public int lfWeight;
+        public byte lfItalic;
+        public byte lfUnderline;
+        public byte lfStrikeOut;
+        public byte lfCharSet;
+        public byte lfOutPrecision;
+        public byte lfClipPrecision;
+        public byte lfQuality;
+        public byte lfPitchAndFamily;
+        public fixed char lfFaceName[32];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CHOOSEFONTW
+    {
+        public uint lStructSize;
+        public nint hwndOwner;
+        public nint hDC;
+        public LOGFONTW* lpLogFont;
+        public int iPointSize;
+        public uint Flags;
+        public uint rgbColors;
+        public nint lCustData;
+        public nint lpfnHook;
+        public char* lpTemplateName;
+        public nint hInstance;
+        public char* lpszStyle;
+        public ushort nFontType;
+        public ushort ___MISSING_ALIGNMENT__;
+        public int nSizeMin;
+        public int nSizeMax;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INITCOMMONCONTROLSEX
+    {
+        public uint dwSize;
+        public uint dwICC;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int left, top, right, bottom; }
@@ -294,6 +355,16 @@ internal static unsafe class Native
     [DllImport("shell32", ExactSpelling = true)] public static extern void DragFinish(nint drop);
     [DllImport("shell32", ExactSpelling = true)] public static extern nint ShellExecuteW(nint hwnd, char* verb, char* file, char* parameters, char* directory, int showCommand);
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetOpenFileNameW(OPENFILENAMEW* ofn);
+    [DllImport("comdlg32", ExactSpelling = true)] public static extern int ChooseFontW(CHOOSEFONTW* choose);
+    [DllImport("comctl32", ExactSpelling = true)] public static extern int InitCommonControlsEx(INITCOMMONCONTROLSEX* init);
+    [DllImport("user32", ExactSpelling = true)] public static extern int EnableWindow(nint hwnd, int enable);
+    [DllImport("user32", ExactSpelling = true)] public static extern int IsDialogMessageW(nint dialog, MSG* msg);
+    [DllImport("user32", ExactSpelling = true)] public static extern int DestroyWindow(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetWindowRect(nint hwnd, RECT* rect);
+    [DllImport("user32", ExactSpelling = true)] public static extern int AdjustWindowRectExForDpi(RECT* rect, uint style, int menu, uint exStyle, uint dpi);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint GetDlgItem(nint dialog, int id);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint GetSysColorBrush(int index);
+    [DllImport("user32", ExactSpelling = true)] public static extern int SetForegroundWindow(nint hwnd);
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetSaveFileNameW(OPENFILENAMEW* ofn);
     [DllImport("kernel32", ExactSpelling = true)] public static extern nint GetModuleHandleW(char* name);
     [DllImport("kernel32", ExactSpelling = true)] public static extern int GetFileInformationByHandle(nint file, BY_HANDLE_FILE_INFORMATION* info);

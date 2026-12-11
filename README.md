@@ -28,13 +28,14 @@ Neither needs .NET installed.
 - Ctrl+L (or **Filter** on the Find bar) opens the filter pane under the log: every line that matches the Find bar's search, with its line number and, for lines that arrive while it's open, the time they came. Tick **Exclude** to list the lines that don't match instead. Click a line, or move through them with Up/Down, to show it in the log; Shift+click or Shift+Up/Down picks a run of them, Ctrl+A picks them all, and Ctrl+C (or right-click → Copy) copies them. **File → Export filter results** (or right-click → Export) saves the chosen lines, or all of them if none are chosen, to a file: either the lines as they are (`.log`), or a tab-separated table of line number, arrival time and line (`.tsv`) for a spreadsheet. Drag the pane's header to resize it. It keeps the latest 100,000 lines, so even a filter that lets most of a huge file through stays small
 - Drag to select text (past the top or bottom and it scrolls along), Shift+click to extend, double-click for a word; Ctrl+C copies it as it is in the file, real tabs and all, and Ctrl+A selects everything. Right-click for Copy and Select all too. A copy is limited to 16 million characters
 - End (or scrolling to the bottom) follows the tail; scrolling up stops following
-- Alt+Z wraps long lines onto the next row, or stops wrapping them; the choice is saved
-- Ctrl+H opens the highlight rules, and Ctrl+, the settings, in your .txt editor; saving either applies the change straight away
+- Alt+Z (or View → Wrap long lines, or the toolbar's Wrap) wraps long lines onto the next row, or stops wrapping them. Wrapped lines break after the last space that fits, or at the window's edge when there isn't one. The choice is kept in `state.txt`, which Lostek writes itself for what the menus and toolbar toggle, apart from the settings
+- Ctrl+, opens the Settings window: the font (picked with Windows' font dialog), line spacing, text offset, tab width, which side the tabs go on, the toolbar and reopening the last tabs. OK or Apply takes effect straight away
+- Ctrl+H opens the highlight rules in your .txt editor, as **View → Edit settings file** does the settings; saving either applies the change straight away
 - Copes with the file being truncated, or renamed and recreated (log rotation), and never locks it
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16. If it guesses wrong, **View → Encoding** sets a tab's encoding by hand, and the session remembers it
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
-The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Export filter results, Export settings, Import settings, Reset settings, Exit), **Edit** (Copy, Select all, Find, Find next, Find previous, Saved searches), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Filter pane, Encoding, Edit highlight rules, Edit settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
+The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the highlight rules. The menu bar has **File** (Open, Close tab, Open session, Save session as, Export filter results, Export settings, Import settings, Reset settings, Exit), **Edit** (Copy, Select all, Find, Find next, Find previous, Saved searches), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Filter pane, Encoding, Edit highlight rules, Settings, Edit settings file) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.
 
 ## Settings, highlight rules and saved searches
 
@@ -46,7 +47,7 @@ If one gets into a muddle, the title bar says which lines can't be read, by numb
 
 ### Settings
 
-One setting per line, as `name = value`:
+**View → Settings** (Ctrl+,) sets these without editing the file, and writes just the lines it changes, so your comments stay. In the file, it's one setting per line, as `name = value`:
 
 ```
 font = Consolas
@@ -54,13 +55,12 @@ font-size = 10
 line-spacing = 0
 text-offset = 0
 tab-width = 4
-wrap = off
 tabs = top
 restore-session = on
 toolbar = on
 ```
 
-`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `wrap` is `on` or `off`; Alt+Z sets it for you. Wrapped lines break after the last space that fits, or at the window's edge when there isn't one. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other two files. `toolbar` is `on` or `off`.
+`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other files. `toolbar` is `on` or `off`.
 
 ### Highlight rules
 

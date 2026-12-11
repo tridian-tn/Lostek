@@ -28,7 +28,7 @@ public class SettingsTests
 
         var values = Settings.Parse(text, out int badLines);
 
-        Assert.Equal(new SettingsValues("Cascadia Mono", 11.5, -2, -1, 8, true, TabPosition.Left, false, false), values);
+        Assert.Equal(new SettingsValues("Cascadia Mono", 11.5, -2, -1, 8, TabPosition.Left, false, false), values);
         Assert.Equal(0, badLines);
     }
 
@@ -93,10 +93,10 @@ public class SettingsTests
     [Fact]
     public void WithValue_ChangesTheLastLineForTheSetting_BecauseThatsTheOneThatCounts()
     {
-        string updated = Settings.WithValue("wrap = on\nWRAP=off\n", "wrap", "on");
+        string updated = Settings.WithValue("toolbar = on\nTOOLBAR=on\n", "toolbar", "off");
 
-        Assert.Equal("wrap = on\nwrap = on\n", updated);
-        Assert.True(Settings.Parse(updated, out _).Wrap);
+        Assert.Equal("toolbar = on\ntoolbar = off\n", updated);
+        Assert.False(Settings.Parse(updated, out _).Toolbar);
     }
 
     [Fact]
@@ -123,5 +123,74 @@ public class SettingsTests
         string shipped = File.ReadAllText(Path.Combine(TestPaths.RepoRoot(), "packaging", "settings.txt"));
 
         Assert.Equal(Settings.DefaultText.ReplaceLineEndings(), shipped.ReplaceLineEndings());
+    }
+}
+
+[Collection("Config folder")]
+public sealed class SettingsWriteTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "lostek-settings-write-" + Guid.NewGuid().ToString("N"));
+
+    public SettingsWriteTests()
+    {
+        Directory.CreateDirectory(_folder);
+        ConfigFile.FolderOverride = _folder;
+    }
+
+    public void Dispose()
+    {
+        ConfigFile.FolderOverride = null;
+        Directory.Delete(_folder, true);
+    }
+
+    [Fact]
+    public void Changes_ListsJustWhatsDifferent_AsItsWritten()
+    {
+        var before = SettingsValues.Defaults;
+        var after = before with { FontSize = 10.5, LineSpacing = -2, Tabs = TabPosition.Left, Toolbar = false };
+
+        Assert.Equal([("font-size", "10.5"), ("line-spacing", "-2"), ("tabs", "left"), ("toolbar", "off")], Settings.Changes(before, after));
+        Assert.Empty(Settings.Changes(before, before));
+    }
+
+    [Fact]
+    public void Changes_ReadBackAsTheValuesWanted()
+    {
+        var wanted = SettingsValues.Defaults with { Font = "Cascadia Mono", FontSize = 11.25, TextOffset = 3, TabWidth = 8, Tabs = TabPosition.Right, RestoreSession = false };
+        string text = Settings.DefaultText;
+        foreach (var (name, value) in Settings.Changes(SettingsValues.Defaults, wanted)) text = Settings.WithValue(text, name, value);
+
+        Assert.Equal(wanted, Settings.Parse(text, out int bad));
+        Assert.Equal(0, bad);
+    }
+
+    [Fact]
+    public void SetValues_ChangesJustThoseLines_KeepingComments()
+    {
+        string path = Path.Combine(_folder, "settings.txt");
+        File.WriteAllText(path, "# my own note\r\nfont = Consolas\r\ntoolbar = on\r\n");
+        var settings = new Settings();
+
+        Assert.Null(settings.SetValues([("toolbar", "off"), ("tab-width", "8")]));
+
+        Assert.Equal("# my own note\r\nfont = Consolas\r\ntoolbar = off\r\ntab-width = 8\r\n", File.ReadAllText(path));
+        Assert.False(settings.Values.Toolbar);
+        Assert.Equal(8, settings.Values.TabWidth);
+    }
+
+    [Fact]
+    public void SetValues_OnAFileThatIsntSettings_KeepsItAsBak_AndStartsFromTheDefaults()
+    {
+        string path = Path.Combine(_folder, "settings.txt");
+        byte[] binary = [0x4D, 0x5A, 0x00, 0x00, 0x01];
+        File.WriteAllBytes(path, binary);
+        var settings = new Settings();
+
+        Assert.Null(settings.SetValues([("toolbar", "off")]));
+
+        Assert.Equal(binary, File.ReadAllBytes(path + ".bak"));
+        Assert.False(settings.Values.Toolbar);
+        Assert.Null(settings.Describe());
+        Assert.StartsWith("# Lostek settings", File.ReadAllText(path));
     }
 }

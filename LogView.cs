@@ -109,7 +109,7 @@ internal sealed unsafe class LogView : IDisposable
         Changed();
     }
 
-    private bool Wrap => _workspace.Settings.Values.Wrap;
+    private bool Wrap => _workspace.State.Wrap;
 
     private int VisibleRows => _workspace.VisibleRows;
 

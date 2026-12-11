@@ -8,6 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>Lostek</RootNamespace>
     <ApplicationIcon>assets\lostek.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!-- Single native exe, no runtime install, small working set -->
     <PublishAot>true</PublishAot>

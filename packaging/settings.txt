@@ -19,10 +19,6 @@ text-offset = 0
 # Tab stops every this many columns (1 to 16).
 tab-width = 4
 
-# Whether long lines wrap onto the next row (on or off). View > Wrap long lines
-# (Alt+Z) changes this for you.
-wrap = off
-
 # Which side of the window the tabs go on: top, bottom, left or right.
 tabs = top
 

@@ -10,13 +10,12 @@ namespace Lostek;
 /// <param name="LineSpacing">Pixels added between lines, which can be negative</param>
 /// <param name="TextOffset">Pixels the text is moved down within its line, which can be negative</param>
 /// <param name="TabWidth">The tab stop interval, in columns</param>
-/// <param name="Wrap">Whether long lines carry on onto the next row rather than being cut off</param>
 /// <param name="Tabs">Which side of the window the tabs go on</param>
 /// <param name="RestoreSession">Whether to reopen the last tabs at start, and keep them saved as they change</param>
 /// <param name="Toolbar">Whether the toolbar's shown</param>
-internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, bool Wrap, TabPosition Tabs, bool RestoreSession, bool Toolbar)
+internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, TabPosition Tabs, bool RestoreSession, bool Toolbar)
 {
-    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, false, TabPosition.Top, true, true);
+    public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, TabPosition.Top, true, true);
 }
 
 /// <summary>
@@ -49,10 +48,6 @@ internal sealed class Settings : ConfigFile
 
         # Tab stops every this many columns (1 to 16).
         tab-width = 4
-
-        # Whether long lines wrap onto the next row (on or off). View > Wrap long lines
-        # (Alt+Z) changes this for you.
-        wrap = off
 
         # Which side of the window the tabs go on: top, bottom, left or right.
         tabs = top
@@ -118,24 +113,127 @@ internal sealed class Settings : ConfigFile
     }
 
     /// <summary>
-    /// Turns wrapping on or off and saves it to the file, so the choice lasts. If the file can't be
-    /// written, it still changes for as long as Lostek's open.
+    /// Takes the wrap setting out of the file, for when it's moved to state.txt: settings.txt used
+    /// to hold it, as View > Wrap long lines' choice, and having it in two places would only confuse.
+    /// The comment above it goes too, if it's the one Lostek wrote. A file that isn't settings at
+    /// all is left alone.
     /// </summary>
-    /// <param name="wrap">Whether to wrap</param>
-    public void SetWrap(bool wrap)
+    /// <returns>The value it had, or null if it had none (or none could be read)</returns>
+    public bool? TakeOldWrap()
     {
         try
         {
-            // A file that isn't settings at all is left alone, rather than having a line added to it.
-            var read = File.Exists(Path) ? ConfigText.Read(Path, out _) : (DefaultContents, new System.Text.UTF8Encoding(false));
-            if (read is { } file) File.WriteAllText(Path, WithValue(file.Text, "wrap", wrap ? "on" : "off"), file.Encoding);
+            if (!File.Exists(Path) || ConfigText.Read(Path, out _) is not { } file) return null;
+
+            var (text, wrap) = WithoutOldWrap(file.Text);
+            if (wrap is null) return null;
+
+            File.WriteAllText(Path, text, file.Encoding);
+            ReloadIfChanged();
+            return wrap;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Read-only, or held open by an editor; the in-memory change below still applies.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Takes every wrap line out of settings text, with the comment Lostek wrote above it.
+    /// </summary>
+    /// <param name="text">The file's contents</param>
+    /// <returns>The text without them, and the value the last one gave; null if there were none that could be read</returns>
+    public static (string Text, bool? Wrap) WithoutOldWrap(string text)
+    {
+        string[] oldComment =
+        [
+            "# Whether long lines wrap onto the next row (on or off). View > Wrap long lines",
+            "# (Alt+Z) changes this for you.",
+        ];
+
+        var lines = text.Split('\n').ToList();
+        bool? wrap = null;
+        bool found = false;
+        for (int i = lines.Count - 1; i >= 0; i--)
+        {
+            string line = lines[i].Trim();
+            int equals = line.IndexOf('=');
+            if (line.StartsWith('#') || equals < 0 || !line[..equals].Trim().Equals("wrap", StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (!found && TrySwitch(line[(equals + 1)..].Trim(), out bool value)) wrap = value;
+            found = true;
+            lines.RemoveAt(i);
+
+            // Lostek's own comment above it, and the blank line that set them apart.
+            if (i >= 2 && lines[i - 2].TrimEnd('\r') == oldComment[0] && lines[i - 1].TrimEnd('\r') == oldComment[1])
+            {
+                lines.RemoveRange(i - 2, 2);
+                i -= 2;
+                if (i >= 1 && lines[i - 1].Trim().Length == 0 && i < lines.Count && lines[i].Trim().Length == 0) lines.RemoveAt(i - 1);
+            }
         }
 
-        if (!ReloadIfChanged()) Values = Values with { Wrap = wrap };
+        return (found ? string.Join('\n', lines) : text, wrap);
+    }
+
+    /// <summary>
+    /// Writes settings to the file, changing just their lines so the rest (comments included)
+    /// stays as it was, in the file's own encoding. A file that isn't settings at all, being too
+    /// big or not text, is kept beside it as settings.txt.bak and started again from the defaults.
+    /// </summary>
+    /// <param name="values">Each setting's name and value, as they're written in the file</param>
+    /// <returns>Why the file couldn't be written, in words; null if it was</returns>
+    public string? SetValues(IReadOnlyList<(string Name, string Value)> values)
+    {
+        try
+        {
+            var read = File.Exists(Path) ? ConfigText.Read(Path, out _) : (DefaultContents, new System.Text.UTF8Encoding(false));
+            if (read is null)
+            {
+                File.Copy(Path, Path + ".bak", overwrite: true);
+                read = (DefaultContents, new System.Text.UTF8Encoding(false));
+            }
+
+            var (text, encoding) = read.Value;
+            foreach (var (name, value) in values) text = WithValue(text, name, value);
+            File.WriteAllText(Path, text, encoding);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return ErrorText.Describe(e);
+        }
+
+        ReloadIfChanged();
+        return null;
+    }
+
+    /// <summary>
+    /// Lists the settings that differ between two sets of values, as they're written in the file.
+    /// </summary>
+    /// <param name="from">The values there are now</param>
+    /// <param name="to">The values wanted</param>
+    /// <returns>Each setting that changes, by name, with its new value</returns>
+    public static List<(string Name, string Value)> Changes(SettingsValues from, SettingsValues to)
+    {
+        var changes = new List<(string, string)>();
+        void Add(string name, string before, string after)
+        {
+            if (before != after) changes.Add((name, after));
+        }
+
+        Add("font", from.Font, to.Font);
+        Add("font-size", Number(from.FontSize), Number(to.FontSize));
+        Add("line-spacing", Whole(from.LineSpacing), Whole(to.LineSpacing));
+        Add("text-offset", Whole(from.TextOffset), Whole(to.TextOffset));
+        Add("tab-width", Whole(from.TabWidth), Whole(to.TabWidth));
+        Add("tabs", from.Tabs.ToString().ToLowerInvariant(), to.Tabs.ToString().ToLowerInvariant());
+        Add("restore-session", Switch(from.RestoreSession), Switch(to.RestoreSession));
+        Add("toolbar", Switch(from.Toolbar), Switch(to.Toolbar));
+        return changes;
+
+        static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+        static string Whole(int value) => value.ToString(CultureInfo.InvariantCulture);
+        static string Switch(bool value) => value ? "on" : "off";
     }
 
     /// <summary>
@@ -187,7 +285,8 @@ internal sealed class Settings : ConfigFile
         "line-spacing" when TryWhole(value, -10, 40, out int spacing) => values with { LineSpacing = spacing },
         "text-offset" when TryWhole(value, -10, 40, out int offset) => values with { TextOffset = offset },
         "tab-width" when TryWhole(value, 1, 16, out int width) => values with { TabWidth = width },
-        "wrap" when TrySwitch(value, out bool wrap) => values with { Wrap = wrap },
+        // It's moved to state.txt, but a file that still has it isn't wrong.
+        "wrap" when TrySwitch(value, out _) => values,
         "tabs" when TryPosition(value, out var position) => values with { Tabs = position },
         "restore-session" when TrySwitch(value, out bool restore) => values with { RestoreSession = restore },
         "toolbar" when TrySwitch(value, out bool toolbar) => values with { Toolbar = toolbar },

@@ -58,7 +58,7 @@ internal static unsafe class MainWindow
     /// </summary>
     public static bool Following => Active?.Following ?? false;
 
-    public static bool Wrapping => Workspace.Settings.Values.Wrap;
+    public static bool Wrapping => Workspace.State.Wrap;
 
     public static bool HasTabs => Tabs.Count > 0;
 
@@ -316,11 +316,11 @@ internal static unsafe class MainWindow
     public static void GoTop() => Active?.GoTop();
 
     /// <summary>
-    /// Turns wrapping on or off for every tab, and saves the choice in the settings file.
+    /// Turns wrapping on or off for every tab, and saves the choice in state.txt.
     /// </summary>
     public static void ToggleWrap()
     {
-        Workspace.Settings.SetWrap(!Wrapping);
+        Workspace.State.SetWrap(!Wrapping);
         SettingsChanged();
     }
 
@@ -361,6 +361,12 @@ internal static unsafe class MainWindow
     }
 
     public static void EditSettings() => Edit(Workspace.Settings);
+
+    /// <summary>
+    /// Shows the Settings window, which writes what's changed to settings.txt and has every tab
+    /// take it in as soon as OK or Apply is pressed.
+    /// </summary>
+    public static void ShowSettings() => SettingsDialog.Show(_frame, Workspace, SettingsChanged, EditSettings);
 
     /// <summary>
     /// Saves the filter pane's lines to a file, picked with the Save dialog: the chosen rows if a
@@ -785,7 +791,7 @@ internal static unsafe class MainWindow
             case 'A' when control: SelectAll(); return true;
             case VK_ESCAPE when Active is { HasSelection: true } tab: tab.ClearSelection(); return true;
             case VK_ESCAPE when FindBar.Visible: FindBar.Close(); return true;
-            case VK_OEM_COMMA when control: EditSettings(); return true;
+            case VK_OEM_COMMA when control: ShowSettings(); return true;
             case VK_TAB when control: Cycle(shift ? -1 : 1); return true;
             case VK_NEXT when control: Cycle(1); return true;
             case VK_PRIOR when control: Cycle(-1); return true;
@@ -1235,8 +1241,8 @@ internal static unsafe class MainWindow
     }
 
     /// <summary>
-    /// Opens a config file in whatever edits .txt files. There's no settings screen: saving the
-    /// file is enough, because the poll notices and reloads it.
+    /// Opens a config file in whatever edits .txt files. Saving it is enough, because the poll
+    /// notices and reloads it.
     /// </summary>
     private static void Edit(ConfigFile config)
     {

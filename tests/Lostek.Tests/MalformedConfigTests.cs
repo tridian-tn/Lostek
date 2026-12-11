@@ -77,12 +77,12 @@ public sealed class MalformedConfigTests : IDisposable
     [Fact]
     public void UnreadableLines_AreNamedByNumber()
     {
-        Write("settings.txt", "# fine\nwrap = on\nnonsense\nfont-size = 500\n\nmore nonsense\nstill more\nand more\n");
+        Write("settings.txt", "# fine\ntoolbar = off\nnonsense\nfont-size = 500\n\nmore nonsense\nstill more\nand more\n");
 
         var settings = new Settings();
 
         Assert.Equal([3, 4, 6, 7, 8], settings.BadLines);
-        Assert.True(settings.Values.Wrap);
+        Assert.False(settings.Values.Toolbar);
         Assert.Equal("settings.txt lines 3, 4, 6 and 2 more can't be read", settings.Describe());
     }
 
@@ -120,14 +120,14 @@ public sealed class MalformedConfigTests : IDisposable
     [Fact]
     public void ADeletedFile_ComesBackWithItsDefaults()
     {
-        Write("settings.txt", "wrap = on\n");
+        Write("settings.txt", "toolbar = off\n");
         var settings = new Settings();
-        Assert.True(settings.Values.Wrap);
+        Assert.False(settings.Values.Toolbar);
 
         File.Delete(settings.Path);
 
         Assert.True(settings.ReloadIfChanged());
-        Assert.False(settings.Values.Wrap);
+        Assert.True(settings.Values.Toolbar);
         Assert.Equal(Settings.DefaultText.ReplaceLineEndings(), File.ReadAllText(settings.Path).ReplaceLineEndings());
         Assert.False(settings.ReloadIfChanged());
     }
@@ -139,25 +139,23 @@ public sealed class MalformedConfigTests : IDisposable
         var settings = new Settings();
         Assert.NotNull(settings.Describe());
 
-        Write("settings.txt", "wrap = on\n");
+        Write("settings.txt", "toolbar = off\n");
         File.SetLastWriteTimeUtc(settings.Path, DateTime.UtcNow.AddMinutes(1));
 
         Assert.True(settings.ReloadIfChanged());
         Assert.Null(settings.Describe());
-        Assert.True(settings.Values.Wrap);
+        Assert.False(settings.Values.Toolbar);
     }
 
     [Fact]
-    public void SetWrap_LeavesAFileThatIsntSettingsAlone()
+    public void TakingTheOldWrap_LeavesAFileThatIsntSettingsAlone()
     {
         byte[] binary = [0x4D, 0x5A, 0x00, 0x00, 0x01];
         File.WriteAllBytes(Path.Combine(_folder, "settings.txt"), binary);
         var settings = new Settings();
 
-        settings.SetWrap(true);
-
+        Assert.Null(settings.TakeOldWrap());
         Assert.Equal(binary, File.ReadAllBytes(settings.Path));
-        Assert.True(settings.Values.Wrap);
     }
 
     [Fact]

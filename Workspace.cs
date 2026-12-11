@@ -18,6 +18,11 @@ internal sealed unsafe class Workspace
         Rules = new HighlightRules();
         Settings = new Settings();
         Searches = new SavedSearches();
+        State = new ViewState(ConfigFile.Folder);
+
+        // Wrapping used to be kept in settings.txt. It's taken out of there whatever, so it's never
+        // in two places, and carried over to a state.txt that's only now being made.
+        if (Settings.TakeOldWrap() is { } wrap && !State.Exists) State.SetWrap(wrap);
     }
 
     public HighlightRules Rules { get; }
@@ -25,6 +30,11 @@ internal sealed unsafe class Workspace
     public Settings Settings { get; }
 
     public SavedSearches Searches { get; }
+
+    /// <summary>
+    /// Gets how the menus left things, such as wrapping, which Lostek keeps in state.txt.
+    /// </summary>
+    public ViewState State { get; }
 
     /// <summary>
     /// Gets the buffer a screenful of a file is read into, and a line measured from.
