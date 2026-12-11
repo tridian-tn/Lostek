@@ -324,7 +324,26 @@ internal static unsafe class MainWindow
         SettingsChanged();
     }
 
-    public static void EditRules() => Edit(Workspace.Rules);
+    /// <summary>
+    /// Shows the Highlighting window, which writes the rules to highlight.txt and has every tab
+    /// draw with them as soon as OK or Apply is pressed.
+    /// </summary>
+    public static void ShowHighlighting() => HighlightDialog.Show(_frame, Workspace, RulesChanged, EditRules);
+
+    /// <summary>
+    /// Opens highlight.txt in the .txt editor, for the Highlighting window's Edit file button.
+    /// </summary>
+    private static void EditRules() => Edit(Workspace.Rules);
+
+    /// <summary>
+    /// Draws everything that shows highlighting again, once the rules have changed.
+    /// </summary>
+    private static void RulesChanged()
+    {
+        InvalidateRect(_view, null, 0);
+        FilterPane.Redraw();
+        UpdateTitle();
+    }
 
     /// <summary>
     /// Opens or closes the filter pane. With nothing to filter by yet, the Find bar opens too,
@@ -786,7 +805,7 @@ internal static unsafe class MainWindow
         {
             case 'O' when control: ShowOpenDialog(); return true;
             case 'W' when control: CloseActive(); return true;
-            case 'H' when control: EditRules(); return true;
+            case 'H' when control: ShowHighlighting(); return true;
             case 'L' when control: ToggleFilter(); return true;
             case 'C' when control: Copy(); return true;
             case 'F' when control: FindBar.Open(); return true;
@@ -1067,7 +1086,7 @@ internal static unsafe class MainWindow
             case ToolCommand.Open: ShowOpenDialog(); break;
             case ToolCommand.Follow: ToggleFollow(); break;
             case ToolCommand.Wrap: ToggleWrap(); break;
-            case ToolCommand.Highlighting: EditRules(); break;
+            case ToolCommand.Highlighting: ShowHighlighting(); break;
         }
     }
 

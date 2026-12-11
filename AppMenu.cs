@@ -39,7 +39,7 @@ internal static unsafe class AppMenu
     private const int MostSessions = 100;
     private const uint FollowId = 200;
     private const uint GoTopId = 201;
-    private const uint EditRulesId = 202;
+    private const uint HighlightingId = 202;
     private const uint SettingsId = 208;
     private const uint WrapId = 204;
     private const uint NextTabId = 205;
@@ -96,7 +96,7 @@ internal static unsafe class AppMenu
         foreach (var encoding in Enum.GetValues<TextEncoding>()) Append(_encodingMenu, FirstEncodingId + (uint)encoding, TextEncodings.Label(encoding));
         AppendPopup(_viewMenu, _encodingMenu, "&Encoding");
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
-        Append(_viewMenu, EditRulesId, "Edit &highlight rules...\tCtrl+H");
+        Append(_viewMenu, HighlightingId, "&Highlighting...\tCtrl+H");
         Append(_viewMenu, SettingsId, "&Settings...\tCtrl+,");
 
         _editMenu = CreatePopupMenu();
@@ -199,7 +199,7 @@ internal static unsafe class AppMenu
             case >= FirstEncodingId and < FirstEncodingId + 3: MainWindow.ChooseEncoding((TextEncoding)(id - FirstEncodingId)); return true;
             case NextTabId: MainWindow.Cycle(1); return true;
             case PreviousTabId: MainWindow.Cycle(-1); return true;
-            case EditRulesId: MainWindow.EditRules(); return true;
+            case HighlightingId: MainWindow.ShowHighlighting(); return true;
             case SettingsId: MainWindow.ShowSettings(); return true;
             case CheckUpdatesId: StartUpdateCheck(hwnd); return true;
             case AboutId:

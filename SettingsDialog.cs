@@ -37,12 +37,8 @@ internal static unsafe class SettingsDialog
 
     private static readonly TabPosition[] Positions = [TabPosition.Top, TabPosition.Bottom, TabPosition.Left, TabPosition.Right];
 
-    private static nint _hwnd;
-    private static nint _owner;
-    private static nint _font;
-    private static uint _dpi = 96;
-    private static bool _open;
-    private static bool _registered;
+    private static readonly DialogFrame Frame = new();
+
     private static Workspace _workspace = null!;
     private static Action _applied = null!;
     private static Action _editFile = null!;
@@ -58,93 +54,20 @@ internal static unsafe class SettingsDialog
     /// <param name="editFile">Opens settings.txt in a text editor, for the Edit file button</param>
     public static void Show(nint owner, Workspace workspace, Action applied, Action editFile)
     {
-        if (_open) return;
+        if (Frame.IsOpen) return;
 
-        _owner = owner;
         _workspace = workspace;
         _applied = applied;
         _editFile = editFile;
-        _dpi = GetDpiForWindow(owner);
-        if (!Create()) return;
+        if (!Frame.Create(owner, "Lostek.Settings", &Proc, "Settings", ClientWidth, ButtonsTop + RowHeight + Margin)) return;
 
-        EnableWindow(owner, 0);
-        ShowWindow(_hwnd, SW_SHOW);
-        _open = true;
-
-        MSG msg;
-        while (_open)
-        {
-            int got = GetMessageW(&msg, 0, 0, 0);
-            if (got <= 0)
-            {
-                // WM_QUIT belongs to the main loop: close, and pass it back.
-                if (got == 0) PostQuitMessage((int)msg.wParam);
-                Close();
-                break;
-            }
-
-            if (IsDialogMessageW(_hwnd, &msg) != 0) continue;
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }
-
-    private static bool Create()
-    {
-        nint instance = GetModuleHandleW(null);
-        if (!_registered)
-        {
-            var controls = new INITCOMMONCONTROLSEX { dwSize = (uint)sizeof(INITCOMMONCONTROLSEX), dwICC = ICC_STANDARD_CLASSES | ICC_UPDOWN_CLASS };
-            InitCommonControlsEx(&controls);
-
-            fixed (char* name = "Lostek.Settings")
-            {
-                var windowClass = new WNDCLASSEXW
-                {
-                    cbSize = (uint)sizeof(WNDCLASSEXW),
-                    lpfnWndProc = &Proc,
-                    hInstance = instance,
-                    hCursor = LoadCursorW(0, IDC_ARROW),
-                    hbrBackground = COLOR_WINDOW + 1,
-                    lpszClassName = name,
-                };
-                if (RegisterClassExW(&windowClass) == 0) return false;
-            }
-
-            _registered = true;
-        }
-
-        if (_font != 0) DeleteObject(_font);
-        fixed (char* face = "Segoe UI")
-        {
-            _font = CreateFontW(-Scale(12), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, face);
-        }
-
-        // Sized for the controls inside, then centred over the main window.
-        const uint style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
-        const uint exStyle = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
-        var size = new RECT { right = Scale(ClientWidth), bottom = Scale(ButtonsTop + RowHeight + Margin) };
-        AdjustWindowRectExForDpi(&size, style, 0, exStyle, _dpi);
-        int width = size.right - size.left, height = size.bottom - size.top;
-        RECT owner;
-        GetWindowRect(_owner, &owner);
-        int x = owner.left + (owner.right - owner.left - width) / 2;
-        int y = owner.top + (owner.bottom - owner.top - height) / 2;
-
-        fixed (char* name = "Lostek.Settings")
-        fixed (char* title = "Settings")
-        {
-            _hwnd = CreateWindowExW(exStyle, name, title, style, x, y, width, height, _owner, 0, instance, null);
-        }
-
-        if (_hwnd == 0) return false;
-        AddControls(instance);
-        return true;
+        AddControls();
+        Frame.Run();
     }
 
     private const int ButtonsTop = Margin + 7 * (RowHeight + RowGap) + 12;
 
-    private static void AddControls(nint instance)
+    private static void AddControls()
     {
         var values = _workspace.Settings.Values;
         _fontName = values.Font;
@@ -152,8 +75,8 @@ internal static unsafe class SettingsDialog
 
         int row = Margin;
         Label("Font:", row);
-        Add("STATIC", FontLabel(), SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS, FontNameId, FieldLeft, row, ClientWidth - FieldLeft - Margin - ButtonWidth - 8, RowHeight);
-        Add("BUTTON", "Choose...", BS_PUSHBUTTON | WS_TABSTOP, ChooseFontId, ClientWidth - Margin - ButtonWidth, row, ButtonWidth, RowHeight);
+        Frame.Add("STATIC", FontLabel(), SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS, FontNameId, FieldLeft, row, ClientWidth - FieldLeft - Margin - ButtonWidth - 8, RowHeight);
+        Frame.Add("BUTTON", "Choose...", BS_PUSHBUTTON | WS_TABSTOP, ChooseFontId, ClientWidth - Margin - ButtonWidth, row, ButtonWidth, RowHeight);
 
         row += RowHeight + RowGap;
         Number("Line spacing:", "pixels added, -10 to 40", SpacingId, row, values.LineSpacing, -10, 40);
@@ -165,7 +88,7 @@ internal static unsafe class SettingsDialog
         row += RowHeight + RowGap;
         Label("Tabs go along the:", row);
         // A drop-down list's height is how far it drops, not how tall the box is.
-        nint tabs = Add("COMBOBOX", null, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, TabsId, FieldLeft, row, 110, RowHeight * 6);
+        nint tabs = Frame.Add("COMBOBOX", null, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, TabsId, FieldLeft, row, 110, RowHeight * 6);
         foreach (string name in (ReadOnlySpan<string>)["Top", "Bottom", "Left side", "Right side"])
         {
             fixed (char* text = name)
@@ -182,17 +105,17 @@ internal static unsafe class SettingsDialog
         Check("Reopen the tabs that were open last time", RestoreId, row, values.RestoreSession);
 
         int top = ButtonsTop;
-        Add("BUTTON", "Edit file...", BS_PUSHBUTTON | WS_TABSTOP, EditFileId, Margin, top, ButtonWidth, RowHeight);
+        Frame.Add("BUTTON", "Edit file...", BS_PUSHBUTTON | WS_TABSTOP, EditFileId, Margin, top, ButtonWidth, RowHeight);
         int right = ClientWidth - Margin;
-        Add("BUTTON", "Apply", BS_PUSHBUTTON | WS_TABSTOP, ApplyId, right - ButtonWidth, top, ButtonWidth, RowHeight);
-        Add("BUTTON", "Cancel", BS_PUSHBUTTON | WS_TABSTOP, IDCANCEL, right - 2 * ButtonWidth - 6, top, ButtonWidth, RowHeight);
-        Add("BUTTON", "OK", BS_DEFPUSHBUTTON | WS_TABSTOP, IDOK, right - 3 * ButtonWidth - 12, top, ButtonWidth, RowHeight);
+        Frame.Add("BUTTON", "Apply", BS_PUSHBUTTON | WS_TABSTOP, ApplyId, right - ButtonWidth, top, ButtonWidth, RowHeight);
+        Frame.Add("BUTTON", "Cancel", BS_PUSHBUTTON | WS_TABSTOP, IDCANCEL, right - 2 * ButtonWidth - 6, top, ButtonWidth, RowHeight);
+        Frame.Add("BUTTON", "OK", BS_DEFPUSHBUTTON | WS_TABSTOP, IDOK, right - 3 * ButtonWidth - 12, top, ButtonWidth, RowHeight);
 
         // The first control to type into, as a dialog would.
-        SetFocus(GetDlgItem(_hwnd, ChooseFontId));
+        SetFocus(Frame.Item(ChooseFontId));
     }
 
-    private static void Label(string text, int top) => Add("STATIC", text, SS_LEFT | SS_CENTERIMAGE, 0, Margin, top, LabelWidth, RowHeight);
+    private static void Label(string text, int top) => Frame.Add("STATIC", text, SS_LEFT | SS_CENTERIMAGE, 0, Margin, top, LabelWidth, RowHeight);
 
     /// <summary>
     /// Adds a whole number setting: a label, a box with up and down arrows kept within its range,
@@ -202,38 +125,20 @@ internal static unsafe class SettingsDialog
     {
         const int boxWidth = 64;
         Label(label, top);
-        Add("EDIT", value.ToString(CultureInfo.InvariantCulture), ES_RIGHT | ES_AUTOHSCROLL | WS_TABSTOP, id, FieldLeft, top, boxWidth, RowHeight, WS_EX_CLIENTEDGE);
+        Frame.Add("EDIT", value.ToString(CultureInfo.InvariantCulture), ES_RIGHT | ES_AUTOHSCROLL | WS_TABSTOP, id, FieldLeft, top, boxWidth, RowHeight, WS_EX_CLIENTEDGE);
 
         // Made straight after its box, so it takes the box as its buddy and sits at its right edge.
-        nint arrows = Add("msctls_updown32", null, UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS, id + 1, 0, 0, 0, 0);
+        nint arrows = Frame.Add("msctls_updown32", null, UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS, id + 1, 0, 0, 0, 0);
         SendMessageW(arrows, UDM_SETRANGE32, min, max);
         SendMessageW(arrows, UDM_SETPOS32, 0, value);
 
-        Add("STATIC", note, SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS, 0, FieldLeft + boxWidth + 8, top, ClientWidth - FieldLeft - boxWidth - 8 - Margin, RowHeight);
+        Frame.Add("STATIC", note, SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS, 0, FieldLeft + boxWidth + 8, top, ClientWidth - FieldLeft - boxWidth - 8 - Margin, RowHeight);
     }
 
     private static void Check(string text, int id, int top, bool ticked)
     {
-        nint box = Add("BUTTON", text, BS_AUTOCHECKBOX | WS_TABSTOP, id, Margin, top, ClientWidth - 2 * Margin, RowHeight);
+        nint box = Frame.Add("BUTTON", text, BS_AUTOCHECKBOX | WS_TABSTOP, id, Margin, top, ClientWidth - 2 * Margin, RowHeight);
         SendMessageW(box, BM_SETCHECK, ticked ? (nint)BST_CHECKED : 0, 0);
-    }
-
-    /// <summary>
-    /// Adds a control, in the window's font.
-    /// </summary>
-    /// <returns>The control's window</returns>
-    private static nint Add(string kind, string? text, uint style, int id, int x, int y, int width, int height, uint exStyle = 0)
-    {
-        nint control;
-        fixed (char* className = kind)
-        fixed (char* caption = text)
-        {
-            control = CreateWindowExW(exStyle, className, text is null ? null : caption, WS_CHILD | WS_VISIBLE | style,
-                Scale(x), Scale(y), Scale(width), Scale(height), _hwnd, id, GetModuleHandleW(null), null);
-        }
-
-        SendMessageW(control, WM_SETFONT, _font, 0);
-        return control;
     }
 
     [UnmanagedCallersOnly]
@@ -245,10 +150,10 @@ internal static unsafe class SettingsDialog
                 switch (LoWord(wParam))
                 {
                     case IDOK:
-                        if (Apply()) Close();
+                        if (Apply()) Frame.Close();
                         return 0;
                     case IDCANCEL:
-                        Close();
+                        Frame.Close();
                         return 0;
                     case ApplyId:
                         Apply();
@@ -257,20 +162,18 @@ internal static unsafe class SettingsDialog
                         PickFont();
                         return 0;
                     case EditFileId:
-                        Close();
+                        Frame.Close();
                         _editFile();
                         return 0;
                 }
 
                 break;
             case WM_CLOSE:
-                Close();
+                Frame.Close();
                 return 0;
             case WM_CTLCOLORSTATIC:
             case WM_CTLCOLORBTN:
-                // Labels and tick boxes on the window's own background, rather than grey patches.
-                SetBkMode(wParam, TRANSPARENT);
-                return GetSysColorBrush(COLOR_WINDOW);
+                return DialogFrame.Background(wParam);
         }
 
         return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -281,13 +184,13 @@ internal static unsafe class SettingsDialog
     /// </summary>
     private static void PickFont()
     {
-        var logFont = new LOGFONTW { lfHeight = -(int)Math.Round(_fontSize * _dpi / 72), lfWeight = 400 };
+        var logFont = new LOGFONTW { lfHeight = -(int)Math.Round(_fontSize * Frame.Dpi / 72), lfWeight = 400 };
         _fontName.AsSpan(0, Math.Min(_fontName.Length, 31)).CopyTo(new Span<char>(logFont.lfFaceName, 32));
 
         var choose = new CHOOSEFONTW
         {
             lStructSize = (uint)sizeof(CHOOSEFONTW),
-            hwndOwner = _hwnd,
+            hwndOwner = Frame.Hwnd,
             lpLogFont = &logFont,
             iPointSize = (int)Math.Round(_fontSize * 10),
             Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_LIMITSIZE | CF_NOVERTFONTS | CF_NOSCRIPTSEL,
@@ -300,7 +203,7 @@ internal static unsafe class SettingsDialog
         _fontSize = Math.Clamp(choose.iPointSize / 10.0, 6, 72);
         fixed (char* text = FontLabel())
         {
-            SetWindowTextW(GetDlgItem(_hwnd, FontNameId), text);
+            SetWindowTextW(Frame.Item(FontNameId), text);
         }
     }
 
@@ -320,7 +223,7 @@ internal static unsafe class SettingsDialog
             return false;
         }
 
-        int tabs = (int)SendMessageW(GetDlgItem(_hwnd, TabsId), CB_GETCURSEL, 0, 0);
+        int tabs = (int)SendMessageW(Frame.Item(TabsId), CB_GETCURSEL, 0, 0);
         var wanted = current with
         {
             Font = _fontName,
@@ -338,7 +241,7 @@ internal static unsafe class SettingsDialog
 
         if (_workspace.Settings.SetValues(changes) is { } error)
         {
-            Tell($"Can't save the settings to {_workspace.Settings.Path}\n\n{error}");
+            Frame.Tell($"Can't save the settings to {_workspace.Settings.Path}\n\n{error}");
             return false;
         }
 
@@ -352,40 +255,14 @@ internal static unsafe class SettingsDialog
     private static bool Whole(int id, string name, int min, int max, out int value)
     {
         int failed = 0;
-        value = (int)SendMessageW(GetDlgItem(_hwnd, id + 1), UDM_GETPOS32, 0, (nint)(&failed));
+        value = (int)SendMessageW(Frame.Item(id + 1), UDM_GETPOS32, 0, (nint)(&failed));
         if (failed == 0) return true;
 
-        Tell($"{name} has to be a whole number from {min} to {max}.");
-        nint box = GetDlgItem(_hwnd, id);
-        SendMessageW(_hwnd, WM_NEXTDLGCTL, box, 1);
+        Frame.Tell($"{name} has to be a whole number from {min} to {max}.");
+        Frame.Focus(id);
         return false;
     }
 
-    private static bool Ticked(int id) => SendMessageW(GetDlgItem(_hwnd, id), BM_GETCHECK, 0, 0) == BST_CHECKED;
+    private static bool Ticked(int id) => SendMessageW(Frame.Item(id), BM_GETCHECK, 0, 0) == BST_CHECKED;
 
-    private static void Tell(string message)
-    {
-        fixed (char* text = message)
-        fixed (char* caption = "Lostek")
-        {
-            MessageBoxW(_hwnd, text, caption, MB_ICONERROR);
-        }
-    }
-
-    /// <summary>
-    /// Closes the window, giving the main window back the keyboard and mouse first, so it's the one
-    /// that comes to the front.
-    /// </summary>
-    private static void Close()
-    {
-        if (!_open && _hwnd == 0) return;
-
-        _open = false;
-        EnableWindow(_owner, 1);
-        if (_hwnd != 0) DestroyWindow(_hwnd);
-        _hwnd = 0;
-        SetForegroundWindow(_owner);
-    }
-
-    private static int Scale(int pixels) => (int)(pixels * _dpi / 96);
 }

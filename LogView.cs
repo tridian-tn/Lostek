@@ -709,12 +709,14 @@ internal sealed unsafe class LogView : IDisposable
         int length = line.Length;
 
         uint fore = DefaultFore, back = DefaultBack;
+        var style = TextStyle.None;
         foreach (var rule in _workspace.Rules.Rules)
         {
             if (rule.Matches(line))
             {
                 fore = rule.Fore ?? DefaultFore;
                 back = rule.Back ?? DefaultBack;
+                style = rule.Style;
                 break;
             }
         }
@@ -722,6 +724,10 @@ internal sealed unsafe class LogView : IDisposable
         int count = ExpandTabs(line);
         SetTextColor(dc, fore);
         SetBkColor(dc, back);
+
+        // Rows are measured in the plain font, so a bold font that's wider than it would run past
+        // where wrapping expects; a fixed-width font's bold is the same width, as Consolas's is.
+        nint oldFont = style != TextStyle.None ? SelectObject(dc, _workspace.FontFor(style)) : 0;
 
         var selected = showSelection ? SelectedColumns(lineStart, length) : null;
         var text = _workspace.Expanded.AsSpan(0, count);
@@ -750,6 +756,8 @@ internal sealed unsafe class LogView : IDisposable
             }
             while (start < count && y < _workspace.Height);
         }
+
+        if (oldFont != 0) SelectObject(dc, oldFont);
 
         return y;
     }

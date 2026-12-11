@@ -7,6 +7,19 @@ namespace Lostek;
 /// of the view, and the buffers a line is read and decoded into. Lostek draws one tab at a time on
 /// one thread, so one set of buffers serves them all, and a tab costs little more than its file.
 /// </summary>
+/// <summary>
+/// How a highlighted line's drawn, besides its colours.
+/// </summary>
+[Flags]
+internal enum TextStyle
+{
+    None = 0,
+    Bold = 1,
+    Italic = 2,
+    Underline = 4,
+    Strikeout = 8,
+}
+
 internal sealed unsafe class Workspace
 {
     public const int ViewBytes = 256 * 1024;
@@ -62,6 +75,24 @@ internal sealed unsafe class Workspace
 
     public nint Font { get; private set; }
 
+    // The font in each style highlight rules ask for, by the style's flags: made when first asked
+    // for, and thrown away when the font changes. The plain one's Font.
+    private readonly nint[] _styled = new nint[16];
+
+    /// <summary>
+    /// Gets the font in a style, for a highlighted line.
+    /// </summary>
+    /// <param name="style">Bold, italic, underlined, struck through, or any of them together</param>
+    /// <returns>The font, which the workspace owns</returns>
+    public nint FontFor(TextStyle style)
+    {
+        if (style == TextStyle.None) return Font;
+
+        int index = (int)style & 15;
+        if (_styled[index] == 0) _styled[index] = MakeFont(style);
+        return _styled[index];
+    }
+
     /// <summary>
     /// Gets a device context with the font selected, kept for the life of the window so measuring a
     /// row for wrapping costs no setup.
@@ -84,11 +115,11 @@ internal sealed unsafe class Workspace
     public void CreateFont()
     {
         var settings = Settings.Values;
-        int height = -(int)Math.Round(settings.FontSize * Dpi / 72);
-        nint font;
-        fixed (char* face = settings.Font)
+        nint font = MakeFont(TextStyle.None);
+        for (int i = 0; i < _styled.Length; i++)
         {
-            font = CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, face);
+            if (_styled[i] != 0) DeleteObject(_styled[i]);
+            _styled[i] = 0;
         }
 
         // The new font goes into the DC before the old one's deleted: a font that's selected
@@ -102,6 +133,18 @@ internal sealed unsafe class Workspace
         GetTextMetricsW(MeasureDc, &tm);
         LineHeight = Math.Max(1, tm.tmHeight + settings.LineSpacing);
         AverageCharWidth = Math.Max(1, tm.tmAveCharWidth);
+    }
+
+    private nint MakeFont(TextStyle style)
+    {
+        var settings = Settings.Values;
+        int height = -(int)Math.Round(settings.FontSize * Dpi / 72);
+        int weight = style.HasFlag(TextStyle.Bold) ? 700 : 400;
+        uint italic = style.HasFlag(TextStyle.Italic) ? 1u : 0u, underline = style.HasFlag(TextStyle.Underline) ? 1u : 0u, strikeout = style.HasFlag(TextStyle.Strikeout) ? 1u : 0u;
+        fixed (char* face = settings.Font)
+        {
+            return CreateFontW(height, 0, 0, 0, weight, italic, underline, strikeout, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, face);
+        }
     }
 
     /// <summary>

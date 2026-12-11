@@ -80,6 +80,7 @@ internal static unsafe class Native
     public const int TRANSPARENT = 1, NULL_PEN = 8, COLOR_BTNFACE = 15, COLOR_WINDOW = 5;
 
     // The Settings window: its frame, its controls, and their messages.
+    public const uint WS_THICKFRAME = 0x00040000, WS_MAXIMIZEBOX = 0x00010000, WM_GETMINMAXINFO = 0x0024, MONITOR_DEFAULTTONEAREST = 2;
     public const uint WS_CAPTION = 0x00C00000, WS_SYSMENU = 0x00080000, WS_TABSTOP = 0x00010000, WS_GROUP = 0x00020000, WS_POPUP = 0x80000000;
     public const uint WS_EX_DLGMODALFRAME = 0x0001, WS_EX_CLIENTEDGE = 0x0200, WS_EX_CONTROLPARENT = 0x00010000;
     public const uint BS_PUSHBUTTON = 0x0, BS_DEFPUSHBUTTON = 0x1, BS_AUTOCHECKBOX = 0x3, CBS_DROPDOWNLIST = 0x3, ES_RIGHT = 0x2;
@@ -91,6 +92,15 @@ internal static unsafe class Native
     public const uint WM_CTLCOLORSTATIC = 0x0138, WM_CTLCOLORBTN = 0x0135, WM_NEXTDLGCTL = 0x0028;
     public const int IDOK = 1, IDCANCEL = 2;
     public const uint ICC_STANDARD_CLASSES = 0x4000, ICC_UPDOWN_CLASS = 0x10;
+    // The Highlighting window: owner-drawn lists of rules and colours, and the colour dialog.
+    public const uint WM_DRAWITEM = 0x002B, WM_MEASUREITEM = 0x002C;
+    public const uint LBS_NOTIFY = 0x1, LBS_OWNERDRAWFIXED = 0x10, LBS_NOINTEGRALHEIGHT = 0x100, CBS_OWNERDRAWFIXED = 0x10, WS_BORDER = 0x00800000;
+    public const uint LB_ADDSTRING = 0x0180, LB_RESETCONTENT = 0x0184, LB_SETCURSEL = 0x0186, LB_GETCURSEL = 0x0188, LBN_SELCHANGE = 1;
+    public const uint CB_RESETCONTENT = 0x014B, CBN_SELCHANGE = 1;
+    public const uint ODS_SELECTED = 0x1, ODS_DISABLED = 0x4, ODS_FOCUS = 0x10, ODS_COMBOBOXEDIT = 0x1000;
+    public const uint BS_OWNERDRAW = 0xB, BS_PUSHLIKE = 0x1000, SS_OWNERDRAW = 0xD;
+    public const int COLOR_WINDOWTEXT = 8, COLOR_HIGHLIGHT = 13, COLOR_HIGHLIGHTTEXT = 14, COLOR_GRAYTEXT = 17;
+    public const uint CC_RGBINIT = 0x1, CC_FULLOPEN = 0x2;
     public const uint CF_SCREENFONTS = 0x1, CF_INITTOLOGFONTSTRUCT = 0x40, CF_LIMITSIZE = 0x2000, CF_NOVERTFONTS = 0x01000000, CF_NOSCRIPTSEL = 0x00800000;
     public const uint DEFAULT_PITCH = 0, FF_SWISS = 0x20;
     public const uint SRCCOPY = 0x00CC0020;
@@ -159,6 +169,64 @@ internal static unsafe class Native
         public ushort ___MISSING_ALIGNMENT__;
         public int nSizeMin;
         public int nSizeMax;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MINMAXINFO
+    {
+        public POINT ptReserved;
+        public POINT ptMaxSize;
+        public POINT ptMaxPosition;
+        public POINT ptMinTrackSize;
+        public POINT ptMaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO
+    {
+        public uint cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CHOOSECOLORW
+    {
+        public uint lStructSize;
+        public nint hwndOwner;
+        public nint hInstance;
+        public uint rgbResult;
+        public uint* lpCustColors;
+        public uint Flags;
+        public nint lCustData;
+        public nint lpfnHook;
+        public char* lpTemplateName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DRAWITEMSTRUCT
+    {
+        public uint CtlType;
+        public uint CtlID;
+        public uint itemID;
+        public uint itemAction;
+        public uint itemState;
+        public nint hwndItem;
+        public nint hDC;
+        public RECT rcItem;
+        public nuint itemData;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MEASUREITEMSTRUCT
+    {
+        public uint CtlType;
+        public uint CtlID;
+        public uint itemID;
+        public uint itemWidth;
+        public uint itemHeight;
+        public nuint itemData;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -356,6 +424,7 @@ internal static unsafe class Native
     [DllImport("shell32", ExactSpelling = true)] public static extern nint ShellExecuteW(nint hwnd, char* verb, char* file, char* parameters, char* directory, int showCommand);
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetOpenFileNameW(OPENFILENAMEW* ofn);
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int ChooseFontW(CHOOSEFONTW* choose);
+    [DllImport("comdlg32", ExactSpelling = true)] public static extern int ChooseColorW(CHOOSECOLORW* choose);
     [DllImport("comctl32", ExactSpelling = true)] public static extern int InitCommonControlsEx(INITCOMMONCONTROLSEX* init);
     [DllImport("user32", ExactSpelling = true)] public static extern int EnableWindow(nint hwnd, int enable);
     [DllImport("user32", ExactSpelling = true)] public static extern int IsDialogMessageW(nint dialog, MSG* msg);
@@ -365,6 +434,8 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern nint GetDlgItem(nint dialog, int id);
     [DllImport("user32", ExactSpelling = true)] public static extern nint GetSysColorBrush(int index);
     [DllImport("user32", ExactSpelling = true)] public static extern int SetForegroundWindow(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetMonitorInfoW(nint monitor, MONITORINFO* info);
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetSaveFileNameW(OPENFILENAMEW* ofn);
     [DllImport("kernel32", ExactSpelling = true)] public static extern nint GetModuleHandleW(char* name);
     [DllImport("kernel32", ExactSpelling = true)] public static extern int GetFileInformationByHandle(nint file, BY_HANDLE_FILE_INFORMATION* info);

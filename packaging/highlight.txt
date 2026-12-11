@@ -1,11 +1,16 @@
 # Lostek highlight rules
 #
-# One rule per line: background, foreground, then the text to look for.
+# One rule per line: background, foreground, any options, then the text to look for.
 # Colours are RRGGBB hex (a leading # is fine), or - for the normal colour.
-# The text is matched anywhere in the line, ignoring case, and can contain spaces.
-# The first rule that matches a line wins.
+# Options start with + and run together, like +case+bold:
+#   +case    match case, which is otherwise ignored
+#   +invert  colour the lines that don't contain the text
+#   +bold, +italic, +underline, +strike  draw the line in that style
+# The text is matched anywhere in the line and can contain spaces; put it in
+# "quotes" to keep spaces at its start or end. The first rule that matches wins.
 #
-# Save this file and Lostek picks the change up straight away.
+# View > Highlighting (Ctrl+H) edits these for you. Save this file and Lostek picks
+# the change up straight away.
 
 FFC8C8  -       error
 FFC8C8  -       exception
