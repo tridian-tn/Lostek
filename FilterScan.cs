@@ -10,7 +10,7 @@ internal readonly record struct FilterHit(long Offset, long Line, long Arrived);
 
 /// <summary>
 /// Works through a file line by line from where it last got to, counting lines as it goes and
-/// passing on the ones that match (or, excluding, the ones that don't).
+/// passing on the ones a <see cref="LineFilter"/> lets through.
 /// </summary>
 /// <remarks>
 /// Lines are counted by their newlines, which is quick even where nothing matches: a chunk the
@@ -23,22 +23,30 @@ internal sealed class FilterScan
     private const int ChunkBytes = 256 * 1024;
 
     private readonly LogFile _file;
-    private readonly Matcher _matcher;
-    private readonly bool _exclude;
+    private readonly LineFilter _filter;
     private readonly Func<bool> _cancelled;
+    private readonly LineDecode _decode;
     private readonly byte[] _buffer = new byte[ChunkBytes];
     private readonly char[] _decoded = new char[LineDecoder.MaxLineBytes];
+
+    /// <param name="file">The file, opened for this scan</param>
+    /// <param name="filter">Which lines to pass on</param>
+    /// <param name="cancelled">Asked between chunks whether to give up</param>
+    public FilterScan(LogFile file, LineFilter filter, Func<bool>? cancelled = null)
+    {
+        _file = file;
+        _filter = filter;
+        _cancelled = cancelled ?? (() => false);
+        _decode = bytes => LineDecoder.Decode(bytes, _file.Encoding, _decoded);
+    }
 
     /// <param name="file">The file, opened for this scan</param>
     /// <param name="matcher">What to look for</param>
     /// <param name="exclude">Pass on the lines that don't match, rather than the ones that do</param>
     /// <param name="cancelled">Asked between chunks whether to give up</param>
     public FilterScan(LogFile file, Matcher matcher, bool exclude, Func<bool>? cancelled = null)
+        : this(file, LineFilter.For(matcher, exclude), cancelled)
     {
-        _file = file;
-        _matcher = matcher;
-        _exclude = exclude;
-        _cancelled = cancelled ?? (() => false);
     }
 
     /// <summary>
@@ -68,9 +76,9 @@ internal sealed class FilterScan
             var data = _buffer.AsSpan(0, read);
             bool reachesEnd = Offset + read >= _file.Length;
 
-            // Nothing in the chunk can match, so with matches wanted its whole lines can be counted
-            // and skipped without decoding them.
-            if (!_exclude && !_matcher.MightMatch(data, _file.Encoding))
+            // Nothing in the chunk can pass, so its whole lines can be counted and skipped without
+            // decoding them.
+            if (_filter.NoneCanPass(data, _file.Encoding))
             {
                 int last = _file.LastIndexOfNewline(data);
                 if (last >= 0)
@@ -119,12 +127,11 @@ internal sealed class FilterScan
         return null;
     }
 
-    private bool Passes(ReadOnlySpan<byte> line)
-    {
-        // Most lines can be ruled out from their bytes, which is far quicker than decoding them.
-        if (!_matcher.MightMatch(line, _file.Encoding)) return _exclude;
-
-        var text = LineDecoder.Decode(line, _file.Encoding, _decoded);
-        return _matcher.Next(text, 0, out _, out _) != _exclude;
-    }
+    /// <summary>
+    /// Says whether a line passes, settling it from its bytes where it can, which is far quicker
+    /// than decoding it.
+    /// </summary>
+    /// <param name="line">The line's bytes, without its newline</param>
+    /// <returns>Whether it passes</returns>
+    private bool Passes(ReadOnlySpan<byte> line) => _filter.Passes(line, _file.Encoding, _decode);
 }

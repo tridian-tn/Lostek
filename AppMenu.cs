@@ -45,6 +45,7 @@ internal static unsafe class AppMenu
     private const uint NextTabId = 205;
     private const uint PreviousTabId = 206;
     private const uint FilterId = 207;
+    private const uint FilterSearchesId = 209;
 
     // View > Encoding: worked out, then each encoding in TextEncoding's order.
     private const uint DetectEncodingId = 210;
@@ -90,6 +91,7 @@ internal static unsafe class AppMenu
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, WrapId, Strings.MenuWrap);
         Append(_viewMenu, FilterId, Strings.MenuFilterPane);
+        Append(_viewMenu, FilterSearchesId, Strings.MenuFilterSearches);
         _encodingMenu = CreatePopupMenu();
         Append(_encodingMenu, DetectEncodingId, Strings.MenuDetectEncoding);
         AppendMenuW(_encodingMenu, MF_SEPARATOR, 0, null);
@@ -195,6 +197,7 @@ internal static unsafe class AppMenu
             case GoTopId: MainWindow.GoTop(); return true;
             case WrapId: MainWindow.ToggleWrap(); return true;
             case FilterId: MainWindow.ToggleFilter(); return true;
+            case FilterSearchesId: FilterPane.ShowSearchesMenu(); return true;
             case DetectEncodingId: MainWindow.ChooseEncoding(null); return true;
             case >= FirstEncodingId and < FirstEncodingId + 3: MainWindow.ChooseEncoding((TextEncoding)(id - FirstEncodingId)); return true;
             case NextTabId: MainWindow.Cycle(1); return true;
@@ -269,6 +272,7 @@ internal static unsafe class AppMenu
         if (export)
         {
             AppendMenuW(menu, MF_SEPARATOR, 0, null);
+            Append(menu, FilterSearchesId, Strings.MenuFilterSearches);
             Append(menu, ExportId, Strings.MenuExportFilterResults);
             EnableMenuItem(menu, ExportId, FilterPane.CanExport ? MF_ENABLED : MF_GRAYED);
         }

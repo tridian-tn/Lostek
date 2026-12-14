@@ -9,13 +9,15 @@ namespace Lostek;
 internal enum PaneItem
 {
     None,
+    Searches,
     Exclude,
     Close,
 }
 
 /// <summary>
 /// The filter pane under the log: every line of the tab on show that matches the Find bar's
-/// search (or, excluding, every line that doesn't), with its line number and, for lines that
+/// search (or, excluding, every line that doesn't), or, when saved searches are ticked in it, every
+/// line that matches one that includes and none that excludes, with its line number and, for lines that
 /// arrive while it's open, the time they came. Picking a line shows it in the log above, and
 /// Shift picks a run of them to copy.
 /// </summary>
@@ -55,6 +57,20 @@ internal static unsafe class FilterPane
     private static Filter? _filter;
     private static Matcher? _matcher;
     private static bool _exclude;
+
+    // The saved searches ticked in the pane, each by its name and which of the searches with that
+    // name it is, counting from 0, so two with the same name are ticked apart. While any are,
+    // they're what it filters by, rather than the Find bar's search.
+    private static readonly List<(string Name, int Nth)> Ticked = [];
+
+    // What it's filtering by, as worked out when it last started, and the ticked searches that
+    // went into it, so a reload that leaves them as they were doesn't start it again.
+    private static LineFilter? _lines;
+    private static SavedSearch[] _filteredBy = [];
+
+    // The most saved searches the Searches menu lists, and the id of its Untick all.
+    private const int MostSearches = 200;
+    private const int UntickAllId = MostSearches + 1;
     private static FilterState _state;
     private static FilterHit[] _rows = new FilterHit[64];
 
@@ -164,7 +180,7 @@ internal static unsafe class FilterPane
     /// <summary>
     /// Gets whether the pane's open but has nothing to filter by yet.
     /// </summary>
-    public static bool NeedsPattern => Visible && _matcher is null;
+    public static bool NeedsPattern => Visible && _lines is null;
 
     /// <summary>
     /// Opens the pane, filtering by the Find bar's search if there is one, or closes it.
@@ -193,7 +209,23 @@ internal static unsafe class FilterPane
     public static void MatcherChanged(Matcher? matcher)
     {
         _matcher = matcher;
-        if (Visible) Restart();
+
+        // Ticked saved searches go on filtering whatever the Find bar's doing.
+        if (Visible && Ticked.Count == 0) Restart();
+    }
+
+    /// <summary>
+    /// Takes in saved searches that have been read again: ticks go from any that have gone, and
+    /// ticked ones that have changed are filtered by as they are now.
+    /// </summary>
+    public static void SearchesChanged()
+    {
+        if (Ticked.Count == 0) return;
+
+        var keys = SavedSearch.Keyed(_workspace.Searches.Searches).Select(entry => entry.Key).ToHashSet();
+        Ticked.RemoveAll(key => !keys.Contains(key));
+        if (TickedSearches().SequenceEqual(_filteredBy)) return;
+        TickedChanged();
     }
 
     /// <summary>
@@ -322,6 +354,9 @@ internal static unsafe class FilterPane
         {
             switch (ItemAt(x, y))
             {
+                case PaneItem.Searches:
+                    ShowSearchesMenu(_items.First(entry => entry.Item == PaneItem.Searches).Bounds);
+                    break;
                 case PaneItem.Exclude:
                     _exclude = !_exclude;
                     Restart();
@@ -360,7 +395,8 @@ internal static unsafe class FilterPane
     }
 
     /// <summary>
-    /// Shows Copy and Select all at the mouse, or at the pane's corner when the menu key was used.
+    /// Shows Copy, Select all, Filter by saved searches and Export filter results at the mouse, or
+    /// at the pane's corner when the menu key was used.
     /// </summary>
     private static void ShowContextMenu(nint lParam)
     {
@@ -552,14 +588,117 @@ internal static unsafe class FilterPane
         _anchor = -1;
         _follow = true;
 
-        if (_matcher is { } matcher && _active() is { } tab)
+        _lines = CurrentLines();
+        _filteredBy = [.. TickedSearches()];
+        if (_lines is { } lines && _active() is { } tab)
         {
             nint hwnd = _hwnd;
-            _filter = new Filter(tab.Path, matcher, _exclude, () => PostMessageW(hwnd, WM_FILTER_CHANGED, 0, 0), encoding: tab.ChosenEncoding,
+            _filter = new Filter(tab.Path, lines, () => PostMessageW(hwnd, WM_FILTER_CHANGED, 0, 0), encoding: tab.ChosenEncoding,
                 carriageReturnLines: tab.CarriageReturnLines);
         }
 
         UpdateScrollBar();
+        InvalidateRect(_hwnd, null, 0);
+    }
+
+    /// <summary>
+    /// Works out what to filter by: the ticked saved searches if there are any, and otherwise the
+    /// Find bar's search, with the pane's Exclude.
+    /// </summary>
+    /// <returns>The filter; null if there's nothing to filter by</returns>
+    private static LineFilter? CurrentLines()
+    {
+        if (Ticked.Count > 0) return LineFilter.Combine(TickedSearches());
+        return _matcher is { } matcher ? LineFilter.For(matcher, _exclude) : null;
+    }
+
+    private static IEnumerable<SavedSearch> TickedSearches() =>
+        SavedSearch.Keyed(_workspace.Searches.Searches).Where(entry => Ticked.Contains(entry.Key)).Select(entry => entry.Search);
+
+    /// <summary>
+    /// Names a saved search as the pane shows it: "not" before one that excludes.
+    /// </summary>
+    private static string Named(SavedSearch search) => search.Exclude ? string.Format(Strings.FilterNotSearch, search.Name) : search.Name;
+
+    /// <summary>
+    /// Shows the saved searches with the ticked ones ticked, under the Searches button. Picking
+    /// one ticks or unticks it, and the menu comes back so several can be ticked in one go; Esc or
+    /// a click elsewhere puts it away.
+    /// </summary>
+    /// <param name="button">The Searches button</param>
+    private static void ShowSearchesMenu(TabBounds button)
+    {
+        while (true)
+        {
+            MainWindow.ReloadSearches();
+            var searches = SavedSearch.Keyed(_workspace.Searches.Searches).Take(MostSearches).ToArray();
+            nint menu = CreatePopupMenu();
+            for (int i = 0; i < searches.Length; i++)
+            {
+                var (search, key) = searches[i];
+                uint flags = MF_STRING | (Ticked.Contains(key) ? MF_CHECKED : 0);
+
+                // One whose regex is broken is left out of the filter, so it says so here.
+                string label = Matcher.Create(search.Pattern, search.Regex, search.MatchCase, out _) is null
+                    ? string.Format(Strings.FilterSearchBroken, Named(search))
+                    : Named(search);
+                fixed (char* text = label.Replace("&", "&&"))
+                {
+                    AppendMenuW(menu, flags, (nuint)(i + 1), text);
+                }
+            }
+
+            if (searches.Length == 0)
+            {
+                fixed (char* text = Strings.FilterNoSavedSearches)
+                {
+                    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, text);
+                }
+            }
+
+            AppendMenuW(menu, MF_SEPARATOR, 0, null);
+            fixed (char* text = Strings.FilterUntickAll)
+            {
+                AppendMenuW(menu, MF_STRING | (Ticked.Count > 0 ? 0 : MF_GRAYED), UntickAllId, text);
+            }
+
+            var at = new POINT { x = button.Left, y = button.Bottom };
+            ClientToScreen(_hwnd, &at);
+            int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, 0, _hwnd, null);
+            DestroyMenu(menu);
+            if (chosen <= 0) return;
+
+            if (chosen == UntickAllId)
+            {
+                Ticked.Clear();
+                TickedChanged();
+                return;
+            }
+
+            var picked = searches[chosen - 1].Key;
+            if (!Ticked.Remove(picked)) Ticked.Add(picked);
+            TickedChanged();
+        }
+    }
+
+    /// <summary>
+    /// Shows the Searches menu from the View menu or the pane's right-click menu, opening the
+    /// pane first if it's closed, so the saved searches can be ticked from the keyboard too.
+    /// </summary>
+    public static void ShowSearchesMenu()
+    {
+        if (!Visible) Toggle();
+        if (_items.FirstOrDefault(entry => entry.Item == PaneItem.Searches) is { Item: PaneItem.Searches } searches) ShowSearchesMenu(searches.Bounds);
+    }
+
+    /// <summary>
+    /// Filters by the searches now ticked, or the Find bar's again if none are, with the header
+    /// showing Exclude only for the Find bar's.
+    /// </summary>
+    private static void TickedChanged()
+    {
+        ArrangeHeader();
+        if (Visible) Restart();
         InvalidateRect(_hwnd, null, 0);
     }
 
@@ -576,15 +715,27 @@ internal static unsafe class FilterPane
         int height = HeaderHeight;
         int close = Scale(28);
         int closeLeft = _width - close - Scale(2);
-        int excludeWidth = Chrome.TextWidth(dc, Strings.FilterExclude) + Scale(36);
-        _items =
-        [
-            (PaneItem.Exclude, new TabBounds(closeLeft - excludeWidth - Scale(4), Scale(2), closeLeft - Scale(4), height - Scale(2))),
-            (PaneItem.Close, new TabBounds(closeLeft, Scale(2), closeLeft + close, height - Scale(2))),
-        ];
+        int excludeWidth = Ticked.Count > 0 ? 0 : Chrome.TextWidth(dc, Strings.FilterExclude) + Scale(36);
+        int searchesWidth = Chrome.TextWidth(dc, SearchesLabel()) + Scale(20);
+        int searchesRight = closeLeft - excludeWidth - Scale(4);
+        var items = new List<(PaneItem, TabBounds)>
+        {
+            (PaneItem.Searches, new TabBounds(searchesRight - searchesWidth, Scale(2), searchesRight, height - Scale(2))),
+        };
+
+        // Exclude is for the Find bar's search: a ticked saved search says for itself.
+        if (Ticked.Count == 0) items.Add((PaneItem.Exclude, new TabBounds(closeLeft - excludeWidth - Scale(4), Scale(2), closeLeft - Scale(4), height - Scale(2))));
+        items.Add((PaneItem.Close, new TabBounds(closeLeft, Scale(2), closeLeft + close, height - Scale(2))));
+        _items = [.. items];
         SelectObject(dc, old);
         DeleteDC(dc);
     }
+
+    /// <summary>
+    /// Gets the Searches button's text, with how many are ticked when any are.
+    /// </summary>
+    private static string SearchesLabel() =>
+        Ticked.Count > 0 ? string.Format(Strings.FilterSearchesTicked, Ticked.Count) : Strings.FilterSearches;
 
     private static PaneItem ItemAt(int x, int y)
     {
@@ -636,6 +787,10 @@ internal static unsafe class FilterPane
                 Chrome.TickBox(dc, b.Left + Scale(10), (b.Top + b.Bottom - size) / 2, size, _exclude, true, _tickPen);
                 Chrome.Label(dc, Strings.FilterExclude, b.Left + Scale(29), b.Top, b.Right, b.Bottom, Chrome.Text);
             }
+            else if (item == PaneItem.Searches)
+            {
+                Chrome.Label(dc, SearchesLabel(), b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
+            }
             else
             {
                 Chrome.Label(dc, "×", b.Left, b.Top, b.Right, b.Bottom, Chrome.Text, centred: true);
@@ -651,14 +806,17 @@ internal static unsafe class FilterPane
     /// </summary>
     private static string Describe()
     {
-        if (_matcher is not { } matcher) return Strings.FilterNeedsPattern;
+        if (_lines is null) return Ticked.Count > 0 ? Strings.FilterTickedUnusable : Strings.FilterNeedsPattern;
         if (_filter is null) return Strings.FilterNeedsFile;
 
         long total = _state.Dropped + _state.Rows;
-        string lines = Language.IsSingular(total)
-            ? (_exclude ? Strings.FilterNotMatchingOne : Strings.FilterMatchingOne)
-            : (_exclude ? Strings.FilterNotMatchingOther : Strings.FilterMatchingOther);
-        string count = string.Format(lines, total, matcher.Pattern);
+        bool one = Language.IsSingular(total);
+        string count = Ticked.Count > 0
+            ? string.Format(one ? Strings.FilterPassingOne : Strings.FilterPassingOther, total, TickedNames())
+            : string.Format(
+                one ? (_exclude ? Strings.FilterNotMatchingOne : Strings.FilterMatchingOne) : (_exclude ? Strings.FilterNotMatchingOther : Strings.FilterMatchingOther),
+                total,
+                _matcher?.Pattern);
         if (!_state.CaughtUp) return string.Format(Strings.FilterScanning, _state.Percent, count);
 
         return _state.Dropped > 0 ? string.Format(Strings.FilterShowingLast, count, _state.Rows) : count;
@@ -686,7 +844,7 @@ internal static unsafe class FilterPane
         // The number, a space, the time and a space, in the log's own fixed-width font.
         int gutter = Margin + (digits + 10) * charWidth + Margin;
         int offset = _workspace.Settings.Values.TextOffset;
-        var matcher = _exclude ? null : _filter.Matcher;
+        var matcher = _filter.Lines.Include;
         var chosen = ChosenRange();
         for (int i = 0; i < count; i++)
         {
@@ -744,7 +902,7 @@ internal static unsafe class FilterPane
     /// <summary>
     /// Gets whether there are lines to export.
     /// </summary>
-    public static bool CanExport => Visible && _filter is not null && _matcher is not null && _state.Rows > 0;
+    public static bool CanExport => Visible && _filter is not null && _state.Rows > 0;
 
     /// <summary>
     /// Gets the lines to export, as they are now: the chosen rows if a run of them is chosen, and
@@ -753,13 +911,19 @@ internal static unsafe class FilterPane
     /// <returns>The lines, whether they're the chosen ones, what was looked for and whether it's the lines that don't match; null if there's nothing to export</returns>
     public static (FilterHit[] Hits, bool Chosen, string Pattern, bool Exclude)? ExportRows()
     {
-        if (!CanExport || _filter is not { } filter || _matcher is not { } matcher) return null;
+        if (!CanExport || _filter is not { } filter) return null;
 
         var range = ChosenRange() is { } run && run.Last > run.First ? run : ((long First, long Last)?)null;
         var hits = range is { } r ? filter.Snapshot(r.First, r.Last) : filter.Snapshot(0, long.MaxValue);
         bool chosen = range is not null;
-        return hits.Length == 0 ? null : (hits, chosen, matcher.Pattern, _exclude);
+        if (hits.Length == 0) return null;
+        return Ticked.Count > 0 ? (hits, chosen, TickedNames(), false) : (hits, chosen, _matcher?.Pattern ?? "", _exclude);
     }
+
+    /// <summary>
+    /// Names the ticked saved searches, for the header and an exported file's name.
+    /// </summary>
+    private static string TickedNames() => string.Join(", ", TickedSearches().Select(Named));
 
     /// <summary>
     /// Gets the chosen rows, as counted from the first line the filter found, earliest first.

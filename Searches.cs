@@ -17,6 +17,24 @@ internal readonly record struct SavedSearch(string Name, string Pattern, bool Ma
         Pattern == other.Pattern && MatchCase == other.MatchCase && Regex == other.Regex && Exclude == other.Exclude;
 
     /// <summary>
+    /// Pairs each search with something to know it by that stays the same when it's edited: its
+    /// name, and which of the searches with that name it is, counting from 0, so two with the
+    /// same name are told apart.
+    /// </summary>
+    /// <param name="searches">The searches, in the file's order</param>
+    /// <returns>Each search with its key</returns>
+    public static IEnumerable<(SavedSearch Search, (string Name, int Nth) Key)> Keyed(IEnumerable<SavedSearch> searches)
+    {
+        var seen = new Dictionary<string, int>();
+        foreach (var search in searches)
+        {
+            int nth = seen.GetValueOrDefault(search.Name);
+            seen[search.Name] = nth + 1;
+            yield return (search, (search.Name, nth));
+        }
+    }
+
+    /// <summary>
     /// Writes it as a line of the searches file.
     /// </summary>
     /// <returns>The line, without a line ending</returns>

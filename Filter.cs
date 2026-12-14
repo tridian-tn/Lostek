@@ -116,20 +116,18 @@ internal sealed class Filter : IDisposable
     /// Starts filtering a file.
     /// </summary>
     /// <param name="path">The file</param>
-    /// <param name="matcher">What to look for</param>
-    /// <param name="exclude">Let through the lines that don't match, rather than the ones that do</param>
+    /// <param name="lines">Which lines to let through</param>
     /// <param name="changed">Called, on the filter's thread, when there's something new to show; not again until <see cref="Noticed"/></param>
     /// <param name="mostKept">The most lines kept</param>
     /// <param name="encoding">The encoding chosen for the file, if it's not to be worked out</param>
     /// <param name="carriageReturnLines">Whether the file's lines end in a carriage return alone, as the
     /// tab found, so the filter splits them the same way; null to work it out</param>
-    public Filter(string path, Matcher matcher, bool exclude, Action changed, int mostKept = MostKept, TextEncoding? encoding = null, bool? carriageReturnLines = null)
+    public Filter(string path, LineFilter lines, Action changed, int mostKept = MostKept, TextEncoding? encoding = null, bool? carriageReturnLines = null)
     {
         _path = path;
         _encoding = encoding;
         _carriageReturnLines = carriageReturnLines;
-        Matcher = matcher;
-        Exclude = exclude;
+        Lines = lines;
         _changed = changed;
         _results = new FilterResults(mostKept);
 
@@ -141,9 +139,10 @@ internal sealed class Filter : IDisposable
         thread.Start();
     }
 
-    public Matcher Matcher { get; }
-
-    public bool Exclude { get; }
+    /// <summary>
+    /// Gets which lines it lets through.
+    /// </summary>
+    public LineFilter Lines { get; }
 
     /// <summary>
     /// Asks it to look for more lines now, rather than at its next idle check.
@@ -224,12 +223,12 @@ internal sealed class Filter : IDisposable
                     if (file is null || scan is null)
                     {
                         file = new LogFile(_path, _encoding, _carriageReturnLines);
-                        scan = new FilterScan(file, Matcher, Exclude, () => _stopped);
+                        scan = new FilterScan(file, Lines, () => _stopped);
                     }
                     else if (file.ReopenIfReplaced() | file.Refresh() < scan.Offset)
                     {
                         // Another file, or a shorter one: the line numbers and offsets found so far are no use.
-                        scan = new FilterScan(file, Matcher, Exclude, () => _stopped);
+                        scan = new FilterScan(file, Lines, () => _stopped);
                         lock (_lock)
                         {
                             _results.Clear();

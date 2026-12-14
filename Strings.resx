@@ -67,6 +67,10 @@
     <value>&amp;Wrap long lines	Alt+Z</value>
     <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
   </data>
+  <data name="MenuFilterSearches" xml:space="preserve">
+    <value>Filter &amp;by saved searches...</value>
+    <comment>A menu item that lists the saved searches to tick for the filter pane: &amp; marks the letter that picks it</comment>
+  </data>
   <data name="MenuFilterPane" xml:space="preserve">
     <value>F&amp;ilter pane	Ctrl+L</value>
     <comment>A menu item: &amp; marks the letter that picks it, and the shortcut follows a tab</comment>
@@ -364,7 +368,7 @@ The ones there now are kept beside them as .bak files, in {0}</value>
     <comment>A toggle: list the lines that don't match</comment>
   </data>
   <data name="FilterNeedsPattern" xml:space="preserve">
-    <value>Type in the Find bar (Ctrl+F) to filter the lines</value>
+    <value>Type in the Find bar (Ctrl+F), or tick saved searches, to filter the lines</value>
   </data>
   <data name="FilterNeedsFile" xml:space="preserve">
     <value>Open a file to filter it</value>
@@ -384,6 +388,39 @@ The ones there now are kept beside them as .bak files, in {0}</value>
   <data name="FilterNotMatchingOther" xml:space="preserve">
     <value>{0:N0} lines not matching "{1}"</value>
     <comment>{0} is how many, and {1} what's looked for</comment>
+  </data>
+  <data name="FilterPassingOne" xml:space="preserve">
+    <value>1 line passing {1}</value>
+    <comment>For ticked saved searches. {1} names them, such as "Errors, Warnings, not heartbeat"</comment>
+  </data>
+  <data name="FilterPassingOther" xml:space="preserve">
+    <value>{0:N0} lines passing {1}</value>
+    <comment>For ticked saved searches. {0} is how many, and {1} names the searches, such as "Errors, Warnings, not heartbeat"</comment>
+  </data>
+  <data name="FilterNotSearch" xml:space="preserve">
+    <value>not {0}</value>
+    <comment>A saved search that excludes, as the filter pane names it. {0} is its name</comment>
+  </data>
+  <data name="FilterSearches" xml:space="preserve">
+    <value>Searches ▾</value>
+    <comment>A button on the filter pane that lists the saved searches to tick</comment>
+  </data>
+  <data name="FilterSearchesTicked" xml:space="preserve">
+    <value>Searches ({0}) ▾</value>
+    <comment>The same button when some are ticked. {0} is how many</comment>
+  </data>
+  <data name="FilterNoSavedSearches" xml:space="preserve">
+    <value>No saved searches yet: save one from the Find bar</value>
+  </data>
+  <data name="FilterSearchBroken" xml:space="preserve">
+    <value>{0} (its regular expression can't be used)</value>
+    <comment>A saved search in the filter pane's list whose regex is broken, so it's left out. {0} is its name</comment>
+  </data>
+  <data name="FilterTickedUnusable" xml:space="preserve">
+    <value>None of the ticked searches can be used: their regular expressions are broken</value>
+  </data>
+  <data name="FilterUntickAll" xml:space="preserve">
+    <value>Untick all</value>
   </data>
   <data name="FilterScanning" xml:space="preserve">
     <value>Filtering... {0}%: {1} so far</value>

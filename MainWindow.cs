@@ -550,7 +550,7 @@ internal static unsafe class MainWindow
     {
         if (Workspace.Rules.Reload()) InvalidateRect(_view, null, 0);
         if (Workspace.Settings.Reload()) SettingsChanged();
-        if (Workspace.Searches.Reload()) UpdateTitle();
+        if (Workspace.Searches.Reload()) FilterPane.SearchesChanged();
         FilterPane.Redraw();
         UpdateTitle();
     }
@@ -563,7 +563,9 @@ internal static unsafe class MainWindow
     /// </summary>
     public static void ReloadSearches()
     {
-        if (Workspace.Searches.ReloadIfChanged()) UpdateTitle();
+        if (!Workspace.Searches.ReloadIfChanged()) return;
+        FilterPane.SearchesChanged();
+        UpdateTitle();
     }
 
     /// <summary>

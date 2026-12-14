@@ -132,6 +132,41 @@ public sealed class FilterScanTests : IDisposable
         Assert.Empty(hits);
     }
 
+    [Fact]
+    public void TickedSearches_PassLinesMatchingAnyIncluded_AndNoneExcluded()
+    {
+        // Well over one chunk, so chunks with nothing included are skipped without decoding.
+        var text = new StringBuilder();
+        for (int i = 0; i < 40_000; i++)
+        {
+            text.Append((i % 10_000) switch
+            {
+                1_000 => $"line {i} ERROR db timeout\n",
+                2_000 => $"line {i} WARN slow request\n",
+                3_000 => $"line {i} warn heartbeat late\n",
+                _ => $"line {i} heartbeat\n",
+            });
+        }
+
+        var file = Open(Encoding.UTF8.GetBytes(text.ToString()));
+        var filter = LineFilter.Combine([Search("Errors", "error"), Search("Warnings", "warn"), Search("Heartbeats", "heartbeat", exclude: true)])!;
+
+        var lines = Scan(new FilterScan(file, filter)).Select(hit => hit.Line);
+
+        Assert.Equal([1_000L, 2_000L, 11_000L, 12_000L, 21_000L, 22_000L, 31_000L, 32_000L], lines);
+    }
+
+    [Fact]
+    public void TickedSearches_OnlyExcluding_PassEveryOtherLine()
+    {
+        var file = Open(Encoding.UTF8.GetBytes("ok\nheartbeat\nfine\nnoise\n"));
+        var filter = LineFilter.Combine([Search("Heartbeats", "heartbeat", exclude: true), Search("Noise", "noise", exclude: true)])!;
+
+        Assert.Equal([(0L, 0L), (13L, 2L)], Scan(new FilterScan(file, filter)));
+    }
+
+    private static SavedSearch Search(string name, string pattern, bool exclude = false, bool regex = false) => new(name, pattern, false, regex, exclude);
+
     private static Matcher Text(string text) => Matcher.Create(text, regex: false, matchCase: false, out _)!;
 
     private static List<(long Offset, long Line)> Scan(FilterScan scan)
@@ -209,7 +244,7 @@ public sealed class FilterTests : IDisposable
     public void FindsWhatsThere_ThenNewArrivals_WithTheirTime()
     {
         File.WriteAllText(_path, "error one\nok\n");
-        using var filter = new Filter(_path, Matcher.Create("error", false, false, out _)!, exclude: false, changed: () => { });
+        using var filter = new Filter(_path, LineFilter.For(Matcher.Create("error", false, false, out _)!, exclude: false), changed: () => { });
 
         var state = WaitFor(filter, s => s.CaughtUp);
         Assert.Equal(1, state.Rows);
@@ -231,7 +266,7 @@ public sealed class FilterTests : IDisposable
     public void StartsAgain_WhenTheFileGetsShorter()
     {
         File.WriteAllText(_path, "error one\nerror two\nerror three\n");
-        using var filter = new Filter(_path, Matcher.Create("error", false, false, out _)!, exclude: false, changed: () => { });
+        using var filter = new Filter(_path, LineFilter.For(Matcher.Create("error", false, false, out _)!, exclude: false), changed: () => { });
         WaitFor(filter, s => s.Rows == 3);
 
         File.WriteAllText(_path, "error\n");
@@ -245,7 +280,7 @@ public sealed class FilterTests : IDisposable
     public void KeepsAtMost_ItsLimit()
     {
         File.WriteAllText(_path, string.Concat(Enumerable.Range(0, 50).Select(i => $"error {i}\n")));
-        using var filter = new Filter(_path, Matcher.Create("error", false, false, out _)!, exclude: false, changed: () => { }, mostKept: 10);
+        using var filter = new Filter(_path, LineFilter.For(Matcher.Create("error", false, false, out _)!, exclude: false), changed: () => { }, mostKept: 10);
 
         var state = WaitFor(filter, s => s.CaughtUp);
         var rows = new FilterHit[10];
@@ -315,7 +350,7 @@ public sealed class FilterSnapshotTests : IDisposable
     public void Snapshot_CountsFromTheFirstLineEverFound_AndLeavesOutDroppedOnes()
     {
         File.WriteAllText(_path, string.Concat(Enumerable.Range(0, 20).Select(i => $"error {i}\n")));
-        using var filter = new Filter(_path, Matcher.Create("error", false, false, out _)!, exclude: false, changed: () => { }, mostKept: 10);
+        using var filter = new Filter(_path, LineFilter.For(Matcher.Create("error", false, false, out _)!, exclude: false), changed: () => { }, mostKept: 10);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (!filter.State().CaughtUp && clock.ElapsedMilliseconds < 5_000) Thread.Sleep(20);
 
@@ -323,4 +358,82 @@ public sealed class FilterSnapshotTests : IDisposable
         Assert.Equal(10, filter.Snapshot(0, long.MaxValue).Length);
         Assert.Empty(filter.Snapshot(25, 30));
     }
+}
+
+public class LineFilterTests
+{
+    [Theory]
+    [InlineData("an ERROR here", true)]
+    [InlineData("a warning", true)]
+    [InlineData("an error in a heartbeat", false)]
+    [InlineData("all fine", false)]
+    public void Combine_IncludesAny_AndExcludesAny(string line, bool passes)
+    {
+        var filter = LineFilter.Combine([Search("error"), Search("warn"), Search("heartbeat", exclude: true)])!;
+
+        Assert.Equal(passes, filter.Passes(line));
+    }
+
+    [Fact]
+    public void Combine_LeavesOutABrokenRegex()
+    {
+        var filter = LineFilter.Combine([Search("error[", regex: true), Search("warn")])!;
+
+        Assert.True(filter.Passes("a warning"));
+        Assert.False(filter.Passes("an error[ here"));
+    }
+
+    [Fact]
+    public void Combine_WithNothingUsable_IsNoFilter()
+    {
+        Assert.Null(LineFilter.Combine([]));
+        Assert.Null(LineFilter.Combine([Search("error[", regex: true)]));
+    }
+
+    [Theory]
+    [InlineData("ok", true)]
+    [InlineData("an ERROR", false)]
+    public void For_OneSearch_ExcludingPassesTheLinesThatDontMatch(string line, bool passes)
+    {
+        Assert.Equal(passes, LineFilter.For(Matcher.Create("error", false, false, out _)!, exclude: true).Passes(line));
+    }
+
+    [Theory]
+    [InlineData("an ERROR here")]
+    [InlineData("a warning")]
+    [InlineData("an error in a heartbeat")]
+    [InlineData("all fine")]
+    [InlineData("café heartbeat")]
+    public void Passes_FromBytes_AgreesWithPassesFromText(string line)
+    {
+        var filter = LineFilter.Combine([Search("error"), Search("warn"), Search("heartbeat", exclude: true)])!;
+        var decoded = new char[LineDecoder.MaxLineBytes];
+        var bytes = Encoding.UTF8.GetBytes(line);
+
+        bool fromBytes = filter.Passes(bytes, TextEncoding.Utf8, b => LineDecoder.Decode(b, TextEncoding.Utf8, decoded));
+
+        Assert.Equal(filter.Passes(line), fromBytes);
+    }
+
+    [Fact]
+    public void Any_FindsTheEarliestMatch_AndTheLongestThere()
+    {
+        var any = Matcher.Any([Matcher.Create("warn", false, false, out _)!, Matcher.Create("error", false, false, out _)!, Matcher.Create("err", false, false, out _)!]);
+
+        Assert.True(any.Next("an error then a warning", 0, out int start, out int length));
+        Assert.Equal((3, 5), (start, length));
+        Assert.True(any.Next("an error then a warning", 4, out start, out length));
+        Assert.Equal((16, 4), (start, length));
+    }
+
+    [Fact]
+    public void Any_MightMatch_IfAnyMight()
+    {
+        var any = Matcher.Any([Matcher.Create("warn", false, false, out _)!, Matcher.Create("error", false, false, out _)!]);
+
+        Assert.True(any.MightMatch("an ERROR"u8, TextEncoding.Utf8));
+        Assert.False(any.MightMatch("all fine"u8, TextEncoding.Utf8));
+    }
+
+    private static SavedSearch Search(string pattern, bool exclude = false, bool regex = false) => new(pattern, pattern, false, regex, exclude);
 }

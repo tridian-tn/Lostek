@@ -40,6 +40,22 @@ internal abstract class Matcher
     }
 
     /// <summary>
+    /// Makes a matcher that matches wherever any of several does, as for the filter pane's ticked
+    /// saved searches.
+    /// </summary>
+    /// <param name="matchers">The matchers; one is handed back as it is</param>
+    /// <returns>The matcher</returns>
+    public static Matcher Any(IReadOnlyList<Matcher> matchers) =>
+        matchers.Count == 1 ? matchers[0] : new AnyMatcher([.. matchers]) { Pattern = string.Join(" | ", matchers.Select(m => m.Pattern)) };
+
+    /// <summary>
+    /// Says whether there's a match anywhere in a line.
+    /// </summary>
+    /// <param name="line">The line's text</param>
+    /// <returns>Whether there's one</returns>
+    public bool IsIn(ReadOnlySpan<char> line) => Next(line, 0, out _, out _);
+
+    /// <summary>
     /// Says what's wrong with a regex, and where, in words.
     /// </summary>
     /// <param name="e">Why the regex couldn't be made</param>
@@ -113,6 +129,37 @@ internal abstract class Matcher
         }
 
         return words.ToString();
+    }
+
+    /// <summary>
+    /// Matches wherever any of several matchers does: the earliest match, and the longest of
+    /// those that start there.
+    /// </summary>
+    private sealed class AnyMatcher(Matcher[] matchers) : Matcher
+    {
+        public override bool MightMatch(ReadOnlySpan<byte> bytes, TextEncoding encoding)
+        {
+            foreach (var matcher in matchers)
+            {
+                if (matcher.MightMatch(bytes, encoding)) return true;
+            }
+
+            return false;
+        }
+
+        public override bool Next(ReadOnlySpan<char> line, int from, out int start, out int length)
+        {
+            start = length = 0;
+            bool found = false;
+            foreach (var matcher in matchers)
+            {
+                if (!matcher.Next(line, from, out int s, out int l)) continue;
+                if (found && (s > start || (s == start && l <= length))) continue;
+                (start, length, found) = (s, l, true);
+            }
+
+            return found;
+        }
     }
 
     private sealed class TextMatcher(string text, StringComparison comparison) : Matcher
