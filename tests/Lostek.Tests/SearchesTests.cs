@@ -118,21 +118,19 @@ public sealed class SavedSearchesTests : IDisposable
     }
 
     [Fact]
-    public void AFileThatCantBeOpened_SaysSo_UntilItsReadAgain()
+    public void AFileBeingWritten_IsntUpToDate_EvenIfItsTimeHasntMoved()
     {
         var searches = new SavedSearches();
-        File.WriteAllText(searches.Path, "- new | new\n");
-        File.SetLastWriteTimeUtc(searches.Path, DateTime.UtcNow.AddMinutes(1));
+        Assert.True(searches.IsUpToDate());
 
-        using (File.Open(searches.Path, FileMode.Open, FileAccess.Read, FileShare.None))
-        {
-            Assert.False(searches.ReloadIfChanged());
-            Assert.True(searches.ReadFailed);
-        }
+        using (File.Open(searches.Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) Assert.False(searches.IsUpToDate());
+        Assert.True(searches.IsUpToDate());
+
+        File.SetLastWriteTimeUtc(searches.Path, DateTime.UtcNow.AddMinutes(1));
+        Assert.False(searches.IsUpToDate());
 
         Assert.True(searches.ReloadIfChanged());
-        Assert.False(searches.ReadFailed);
-        Assert.Equal("new", Assert.Single(searches.Searches).Name);
+        Assert.True(searches.IsUpToDate());
     }
 
     [Fact]

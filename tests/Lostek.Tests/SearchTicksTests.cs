@@ -35,10 +35,12 @@ public class SearchTicksTests
     {
         Tick(Searches("Errors|error", "Errors|fatal"), 0);
 
-        _ticks.Follow(Searches(now.Split(',')));
-
+        var searches = Searches(now.Split(','));
+        _ticks.Follow(searches);
         Assert.True(Ticked().SequenceEqual([expected]), change);
-        Assert.False(_ticks.Settle([]));
+
+        Assert.False(_ticks.Settle(searches));
+        Assert.True(Ticked().SequenceEqual([expected]), change);
     }
 
     [Fact]
@@ -63,9 +65,10 @@ public class SearchTicksTests
         _ticks.Follow([]);
         Assert.Equal(["warn"], Ticked());
 
-        _ticks.Follow(Searches("Errors|error", "Warnings|warn|caution"));
+        var now = Searches("Errors|error", "Warnings|warn|caution");
+        _ticks.Follow(now);
         Assert.Equal(["warn|caution"], Ticked());
-        Assert.False(_ticks.Settle([]));
+        Assert.False(_ticks.Settle(now));
     }
 
     [Fact]
@@ -131,6 +134,17 @@ public class SearchTicksTests
         _ticks.Follow(Searches("Errors|error", "Errors|panic"));
 
         Assert.Equal(["panic"], Ticked());
+    }
+
+    [Fact]
+    public void AHalfSavedEdit_DoesntPassATickToAnotherSearch()
+    {
+        Tick(Searches("Errors|error", "Errors|fatal"), 0);
+
+        _ticks.Follow(Searches("Errors|fat"));
+        _ticks.Follow(Searches("Errors|fatal", "Errors|error"));
+
+        Assert.Equal(["error"], Ticked());
     }
 
     private void Tick(SavedSearch[] searches, int index) => Assert.True(_ticks.Toggle(index, searches, searches));

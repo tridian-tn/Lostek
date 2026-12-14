@@ -7,12 +7,13 @@ namespace Lostek;
 /// </summary>
 internal sealed class SearchTicks
 {
-    // The searches as they were when the ticks were last brought up to date with them, and while
-    // it's waiting to see if any that are missing come back, those after them. Every ticked one is
-    // among them.
-    private SavedSearch[] _known = [];
+    // The searches as they were when their file last settled, and which of those are ticked. They're
+    // left alone by anything read before it settles again, which may be half a save.
+    private SavedSearch[] _settled = [];
+    private List<SavedSearch> _chosen = [];
+
+    // The ticked ones as they are now, in the file's order, then any that are missing from it.
     private List<SavedSearch> _ticked = [];
-    private bool _waiting;
 
     /// <summary>
     /// Gets how many are ticked.
@@ -20,9 +21,9 @@ internal sealed class SearchTicks
     public int Count => _ticked.Count;
 
     /// <summary>
-    /// Gets the ticked searches, in the file's order.
+    /// Gets the ticked searches, in the file's order, then any that are missing from it.
     /// </summary>
-    public IEnumerable<SavedSearch> Searches => _known.Where(Contains);
+    public IEnumerable<SavedSearch> Searches => _ticked;
 
     /// <summary>
     /// Says whether a search is ticked: that very one, not another just like it.
@@ -34,9 +35,8 @@ internal sealed class SearchTicks
     /// </summary>
     public void Clear()
     {
+        _chosen.Clear();
         _ticked.Clear();
-        _known = [];
-        _waiting = false;
     }
 
     /// <summary>
@@ -50,10 +50,14 @@ internal sealed class SearchTicks
     public bool Toggle(int picked, SavedSearch[] listed, SavedSearch[] now)
     {
         if (Match(listed, now)[picked] is not { } search) return false;
-        if (_ticked.RemoveAll(ticked => ReferenceEquals(ticked, search)) > 0) return true;
+        if (_chosen.Count == 0) _settled = now;
 
-        if (!IsIn(_known, search)) _known = _waiting ? [.. _known, search] : now;
-        _ticked.Add(search);
+        int index = Array.FindIndex(Match(_settled, now), found => ReferenceEquals(found, search));
+        if (index >= 0) search = _settled[index];
+        else _settled = [.. _settled, search];
+
+        if (_chosen.RemoveAll(chosen => ReferenceEquals(chosen, search)) == 0) _chosen.Add(search);
+        Follow(now);
         return true;
     }
 
@@ -62,36 +66,37 @@ internal sealed class SearchTicks
     /// until <see cref="Settle"/>: the file may be halfway through being saved.
     /// </summary>
     /// <param name="now">The searches there are now</param>
-    public void Follow(SavedSearch[] now) => Follow(now, settled: false);
-
-    /// <summary>
-    /// Lets go of ticked searches that weren't there when the file was last read, now that it's
-    /// stayed the same for a while.
-    /// </summary>
-    /// <param name="now">The searches there are now</param>
-    /// <returns>True if there were any</returns>
-    public bool Settle(SavedSearch[] now)
+    public void Follow(SavedSearch[] now)
     {
-        if (!_waiting) return false;
-        Follow(now, settled: true);
-        return true;
-    }
-
-    private void Follow(SavedSearch[] now, bool settled)
-    {
-        var found = Match(_known, now);
-        List<SavedSearch> ticked = [], missing = [];
+        var found = Match(_settled, now);
+        List<SavedSearch> present = [], missing = [];
         for (int i = 0; i < found.Length; i++)
         {
-            if (found[i] is null) missing.Add(_known[i]);
-            if (Contains(_known[i]) && (found[i] ?? (settled ? null : _known[i])) is { } search) ticked.Add(search);
+            if (!IsIn(_chosen, _settled[i])) continue;
+            if (found[i] is { } search) present.Add(search);
+            else missing.Add(_settled[i]);
         }
 
-        // Unticked ones that are missing are kept too while it waits, as it takes all of those with
-        // a name to tell which is which when they're back.
-        _waiting = !settled && missing.Exists(Contains);
-        _known = _waiting ? [.. now, .. missing] : now;
-        _ticked = ticked;
+        _ticked = [.. now.Where(search => IsIn(present, search)), .. missing];
+    }
+
+    /// <summary>
+    /// Says whether these are the searches that were last taken as settled.
+    /// </summary>
+    public bool IsSettled(SavedSearch[] now) => ReferenceEquals(_settled, now);
+
+    /// <summary>
+    /// Takes the searches there are now as settled, and lets go of ticked ones that aren't there.
+    /// </summary>
+    /// <param name="now">The searches there are now</param>
+    /// <returns>True if there were any to let go of</returns>
+    public bool Settle(SavedSearch[] now)
+    {
+        Follow(now);
+        int lost = _ticked.RemoveAll(ticked => !IsIn(now, ticked));
+        _settled = now;
+        _chosen = [.. _ticked];
+        return lost > 0;
     }
 
     /// <summary>

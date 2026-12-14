@@ -62,6 +62,11 @@ internal static unsafe class FilterPane
     // the Find bar's search.
     private static readonly SearchTicks Ticked = new();
 
+    // When the saved searches were last read again, and how long they then have to stay as they are
+    // to count as settled: a little under the time between polls, so the next one's enough.
+    private const int SettleMilliseconds = 200;
+    private static long _searchesRead;
+
     // What it's filtering by, as worked out when it last started, and the ticked searches that
     // went into it, so a reload that leaves them as they were doesn't start it again.
     private static LineFilter? _lines;
@@ -219,6 +224,7 @@ internal static unsafe class FilterPane
     /// </summary>
     public static void SearchesChanged()
     {
+        _searchesRead = Environment.TickCount64;
         if (Ticked.Count == 0) return;
 
         Ticked.Follow(_workspace.Searches.Searches);
@@ -226,14 +232,15 @@ internal static unsafe class FilterPane
     }
 
     /// <summary>
-    /// Takes ticks from saved searches that have gone, once a poll's found their file as it was at
-    /// the last one. While the file can't be opened or used at all, they stay: the searches may
-    /// well be back when it can.
+    /// Takes ticks from saved searches that have gone, once their file's stayed the same for a
+    /// while. They're kept while it can't be opened or isn't usable: the searches may well be back
+    /// when it is.
     /// </summary>
     public static void SearchesSettled()
     {
         var file = _workspace.Searches;
-        if (!file.ReadFailed && file.Problem is null && Ticked.Settle(file.Searches)) TickedChanged();
+        if (Ticked.Count == 0 || Ticked.IsSettled(file.Searches) || Environment.TickCount64 - _searchesRead < SettleMilliseconds) return;
+        if (file.Problem is null && file.IsUpToDate() && Ticked.Settle(file.Searches)) TickedChanged();
     }
 
     /// <summary>
