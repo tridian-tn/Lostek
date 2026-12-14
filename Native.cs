@@ -14,7 +14,8 @@ internal static unsafe class Native
     public const uint WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000;
     public const uint WS_EX_ACCEPTFILES = 0x00000010;
     public const int CW_USEDEFAULT = unchecked((int)0x80000000);
-    public const int SW_SHOWNORMAL = 1;
+    public const int SW_SHOWNORMAL = 1, SW_SHOWMAXIMIZED = 3;
+    public const uint STARTF_USESHOWWINDOW = 0x1, WPF_RESTORETOMAXIMIZED = 0x2;
     public const int SW_SHOWDEFAULT = 10;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
@@ -26,7 +27,11 @@ internal static unsafe class Native
     // Messages
     public const uint WM_CREATE = 0x0001;
     public const uint WM_DESTROY = 0x0002;
+    public const uint WM_MOVE = 0x0003;
     public const uint WM_SIZE = 0x0005;
+    public const uint SIZE_RESTORED = 0, SIZE_MINIMIZED = 1, SIZE_MAXIMIZED = 2;
+    public const uint WM_ENDSESSION = 0x0016;
+    public const uint WM_EXITSIZEMOVE = 0x0232;
     public const uint WM_SETFOCUS = 0x0007;
     public const uint WM_LBUTTONDOWN = 0x0201;
     public const uint WM_MBUTTONUP = 0x0208;
@@ -85,7 +90,7 @@ internal static unsafe class Native
     // The Settings window: its frame, its controls, and their messages.
     public const uint MUI_LANGUAGE_NAME = 0x8;
     public const int LOCALE_NAME_MAX_LENGTH = 85;
-    public const uint WS_THICKFRAME = 0x00040000, WS_MAXIMIZEBOX = 0x00010000, WM_GETMINMAXINFO = 0x0024, MONITOR_DEFAULTTONEAREST = 2;
+    public const uint WS_THICKFRAME = 0x00040000, WS_MAXIMIZEBOX = 0x00010000, WM_GETMINMAXINFO = 0x0024, MONITOR_DEFAULTTONEAREST = 2, MDT_EFFECTIVE_DPI = 0;
     public const uint WS_CAPTION = 0x00C00000, WS_SYSMENU = 0x00080000, WS_TABSTOP = 0x00010000, WS_GROUP = 0x00020000, WS_POPUP = 0x80000000;
     public const uint WS_EX_DLGMODALFRAME = 0x0001, WS_EX_CLIENTEDGE = 0x0200, WS_EX_CONTROLPARENT = 0x00010000;
     public const uint BS_PUSHBUTTON = 0x0, BS_DEFPUSHBUTTON = 0x1, BS_AUTOCHECKBOX = 0x3, CBS_DROPDOWNLIST = 0x3, ES_RIGHT = 0x2;
@@ -184,6 +189,24 @@ internal static unsafe class Native
         public POINT ptMaxPosition;
         public POINT ptMinTrackSize;
         public POINT ptMaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct STARTUPINFOW
+    {
+        public uint cb;
+        public nint lpReserved, lpDesktop, lpTitle;
+        public uint dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public ushort wShowWindow, cbReserved2;
+        public nint lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPLACEMENT
+    {
+        public uint length, flags, showCmd;
+        public POINT ptMinPosition, ptMaxPosition;
+        public RECT rcNormalPosition;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -441,11 +464,18 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern nint GetSysColorBrush(int index);
     [DllImport("user32", ExactSpelling = true)] public static extern int SetForegroundWindow(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] public static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint MonitorFromRect(RECT* rect, uint flags);
+    [DllImport("shcore", ExactSpelling = true)] public static extern int GetDpiForMonitor(nint monitor, uint type, uint* dpiX, uint* dpiY);
+    [DllImport("user32", ExactSpelling = true)] public static extern int IsZoomed(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern int IsIconic(nint hwnd);
     [DllImport("kernel32", ExactSpelling = true)] public static extern int GetUserPreferredUILanguages(uint flags, uint* count, char* buffer, uint* size);
     [DllImport("kernel32", ExactSpelling = true)] public static extern int GetUserDefaultLocaleName(char* name, int size);
     [DllImport("user32", ExactSpelling = true)] public static extern int GetMonitorInfoW(nint monitor, MONITORINFO* info);
     [DllImport("comdlg32", ExactSpelling = true)] public static extern int GetSaveFileNameW(OPENFILENAMEW* ofn);
     [DllImport("kernel32", ExactSpelling = true)] public static extern nint GetModuleHandleW(char* name);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern void GetStartupInfoW(STARTUPINFOW* info);
+    [DllImport("user32", ExactSpelling = true)] public static extern int GetWindowPlacement(nint hwnd, WINDOWPLACEMENT* placement);
+    [DllImport("user32", ExactSpelling = true)] public static extern int SetWindowPlacement(nint hwnd, WINDOWPLACEMENT* placement);
     [DllImport("kernel32", ExactSpelling = true)] public static extern int GetFileInformationByHandle(nint file, BY_HANDLE_FILE_INFORMATION* info);
     [DllImport("kernel32", ExactSpelling = true)] public static extern nint GlobalAlloc(uint flags, nuint bytes);
     [DllImport("kernel32", ExactSpelling = true)] public static extern void* GlobalLock(nint memory);

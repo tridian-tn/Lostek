@@ -40,6 +40,12 @@ internal static unsafe class MainWindow
     private static int _dragX;
     private static int _dragY;
 
+    // Where the window is when it isn't maximised or minimised, and whether it's maximised, as
+    // saved to state.txt. Nothing's saved until it's been shown in its starting place.
+    private static RECT _normalPlace;
+    private static bool _maximised;
+    private static bool _shown;
+
     // What line widths were last measured with, so a settings change that alters none of it
     // leaves the tabs' sideways scrolling alone.
     private static (string Font, double Size, int TabWidth, uint Dpi) _measuredWith;
@@ -137,9 +143,13 @@ internal static unsafe class MainWindow
             };
             if (RegisterClassExW(&frame) == 0 || RegisterClassExW(&view) == 0) return 1;
 
+            // Made where it's going straight away, so it starts at that monitor's DPI.
+            var place = StartPlace();
             _frame = CreateWindowExW(WS_EX_ACCEPTFILES, frameClass, title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, instance, null);
+                place?.X ?? CW_USEDEFAULT, place?.Y ?? CW_USEDEFAULT, place?.Width ?? CW_USEDEFAULT, place?.Height ?? CW_USEDEFAULT,
+                0, 0, instance, null);
             if (_frame == 0) return 1;
+            RememberNormalPlace(_frame);
 
             _view = CreateWindowExW(WS_EX_ACCEPTFILES, viewClass, null, WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL,
                 0, 0, 0, 0, _frame, 0, instance, null);
@@ -165,7 +175,13 @@ internal static unsafe class MainWindow
 
         Layout();
         UpdateTitle();
-        ShowWindow(_frame, SW_SHOWDEFAULT);
+        bool maximised = Workspace.State.Window is { Maximised: true };
+        ShowWindow(_frame, WindowFit.ShowCommand(maximised, AskedShow()));
+
+        // Started minimised, it still comes back maximised, as it was left.
+        if (maximised && IsIconic(_frame) != 0) RestoreToMaximised();
+        _maximised = IsIconic(_frame) != 0 ? maximised : IsZoomed(_frame) != 0;
+        _shown = true;
         SetFocus(_view);
         SetTimer(_frame, PollTimerId, PollMilliseconds, 0);
 
@@ -568,7 +584,18 @@ internal static unsafe class MainWindow
         switch (msg)
         {
             case WM_SIZE:
+                NoteSize(hwnd, (uint)wParam);
                 Layout();
+                return 0;
+            case WM_MOVE:
+                RememberNormalPlace(hwnd);
+                return 0;
+            case WM_EXITSIZEMOVE:
+                SavePlace();
+                return 0;
+            case WM_ENDSESSION when wParam != 0:
+                // Windows is shutting down or signing out, and won't send WM_DESTROY.
+                SavePlace();
                 return 0;
             case WM_PAINT:
                 PaintFrame(hwnd);
@@ -652,11 +679,130 @@ internal static unsafe class MainWindow
                 AppMenu.OnUpdateChecked(hwnd);
                 return 0;
             case WM_DESTROY:
+                SavePlace();
                 PostQuitMessage(0);
                 return 0;
         }
 
         return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    /// <summary>
+    /// Works out where the window opens: where it was last time, fitted onto the monitor it's
+    /// nearest, or wherever Windows puts it if it's not been saved.
+    /// </summary>
+    /// <returns>Its left, top, width and height; null to leave it to Windows</returns>
+    private static (int X, int Y, int Width, int Height)? StartPlace()
+    {
+        if (Workspace.State.Window is not { } saved) return null;
+
+        var rect = new RECT { left = saved.X, top = saved.Y, right = saved.X + saved.Width, bottom = saved.Y + saved.Height };
+        nint monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+        if (WorkArea(monitor) is not { } work) return null;
+
+        uint dpi, dpiY;
+        if (GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &dpiY) != 0) dpi = saved.Dpi;
+        return WindowFit.Fit(saved, dpi, work);
+    }
+
+    /// <summary>
+    /// Gets how Lostek was asked to show its window, as by a shortcut's Run setting.
+    /// </summary>
+    /// <returns>The SW_ value; null if none was given</returns>
+    private static int? AskedShow()
+    {
+        var info = new STARTUPINFOW { cb = (uint)sizeof(STARTUPINFOW) };
+        GetStartupInfoW(&info);
+        return (info.dwFlags & STARTF_USESHOWWINDOW) != 0 ? info.wShowWindow : null;
+    }
+
+    /// <summary>
+    /// Has the minimised window maximise, rather than go back to its place, when it's restored.
+    /// </summary>
+    private static void RestoreToMaximised()
+    {
+        var placement = new WINDOWPLACEMENT { length = (uint)sizeof(WINDOWPLACEMENT) };
+        if (GetWindowPlacement(_frame, &placement) == 0) return;
+        placement.flags |= WPF_RESTORETOMAXIMIZED;
+        SetWindowPlacement(_frame, &placement);
+    }
+
+    /// <summary>
+    /// Notes where the window is, while it's neither maximised nor minimised: the place it goes
+    /// back to, and the one that's saved.
+    /// </summary>
+    /// <param name="hwnd">The main window, which may not be in <see cref="_frame"/> yet while it's being made</param>
+    private static void RememberNormalPlace(nint hwnd)
+    {
+        if (IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0) return;
+        RECT rect;
+        if (GetWindowRect(hwnd, &rect) != 0) _normalPlace = rect;
+    }
+
+    /// <summary>
+    /// Keeps up with the window being resized, maximised and restored, saving straight away
+    /// when it's maximised or restored. A resize by dragging is saved when the drag ends.
+    /// </summary>
+    /// <param name="hwnd">The main window</param>
+    /// <param name="kind">WM_SIZE's SIZE_ value</param>
+    private static void NoteSize(nint hwnd, uint kind)
+    {
+        if (kind == SIZE_MINIMIZED) return;
+        if (kind == SIZE_RESTORED) RememberNormalPlace(hwnd);
+
+        bool maximised = kind == SIZE_MAXIMIZED;
+        if (maximised == _maximised) return;
+        _maximised = maximised;
+        if (_shown) SavePlace();
+    }
+
+    /// <summary>
+    /// Saves where the window is to state.txt, if it's changed: its place when it isn't
+    /// maximised, and whether it is.
+    /// </summary>
+    private static void SavePlace()
+    {
+        var rect = _normalPlace;
+        if (!_shown || rect.right <= rect.left || rect.bottom <= rect.top) return;
+
+        nint monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+        var place = (X: rect.left, Y: rect.top, Width: rect.right - rect.left, Height: rect.bottom - rect.top);
+        uint dpi = DpiOf(monitor);
+
+        // Maximised and then moved to another monitor (Win+Shift+arrow), it's there that it'd go
+        // back to its place, not where it was before.
+        nint now = MonitorFromWindow(_frame, MONITOR_DEFAULTTONEAREST);
+        if (_maximised && now != monitor && WorkArea(monitor) is { } from && WorkArea(now) is { } to)
+        {
+            uint toDpi = DpiOf(now);
+            place = WindowFit.Carry(place, from, dpi, to, toDpi);
+            dpi = toDpi;
+        }
+
+        Workspace.State.SetWindow(new WindowPlace(place.X, place.Y, place.Width, place.Height, dpi, _maximised));
+    }
+
+    /// <summary>
+    /// Gets a monitor's work area: the screen less the taskbar.
+    /// </summary>
+    /// <param name="monitor">The monitor</param>
+    /// <returns>The work area; null if it can't be had</returns>
+    private static (int Left, int Top, int Right, int Bottom)? WorkArea(nint monitor)
+    {
+        var info = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+        if (GetMonitorInfoW(monitor, &info) == 0) return null;
+        return (info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom);
+    }
+
+    /// <summary>
+    /// Gets a monitor's DPI, or the window's if it can't be had.
+    /// </summary>
+    /// <param name="monitor">The monitor</param>
+    /// <returns>Its DPI</returns>
+    private static uint DpiOf(nint monitor)
+    {
+        uint dpi, dpiY;
+        return GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &dpiY) == 0 ? dpi : GetDpiForWindow(_frame);
     }
 
     [UnmanagedCallersOnly]

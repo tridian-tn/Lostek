@@ -48,7 +48,7 @@ public sealed class ViewStateTests : IDisposable
     [InlineData("", false)]
     public void Parse_TakesWrap_AndSkipsTheRest(string text, bool wrap)
     {
-        Assert.Equal(wrap, ViewState.Parse(text));
+        Assert.Equal(wrap, ViewState.Parse(text).Wrap);
     }
 
     [Fact]
@@ -99,6 +99,126 @@ public sealed class ViewStateTests : IDisposable
 
         Assert.False(workspace.State.Wrap);
         Assert.DoesNotContain("wrap", File.ReadAllText(Path.Combine(_folder, "settings.txt")));
+    }
+
+    [Fact]
+    public void WindowAndFilterHeight_AreSaved_AndReadBack()
+    {
+        var state = new ViewState(_folder);
+        Assert.Null(state.Window);
+        Assert.Equal(0, state.FilterHeight);
+
+        state.SetWindow(new WindowPlace(-1200, 40, 900, 520, 144, true));
+        state.SetFilterHeight(180);
+        var again = new ViewState(_folder);
+
+        Assert.Equal(new WindowPlace(-1200, 40, 900, 520, 144, true), again.Window);
+        Assert.Equal(180, again.FilterHeight);
+        Assert.False(again.Wrap);
+    }
+
+    [Fact]
+    public void SetWrap_KeepsTheWindowsPlace()
+    {
+        var state = new ViewState(_folder);
+        state.SetWindow(new WindowPlace(10, 20, 800, 600, 96, false));
+        state.SetWrap(true);
+
+        Assert.Equal(new WindowPlace(10, 20, 800, 600, 96, false), new ViewState(_folder).Window);
+    }
+
+    [Fact]
+    public void TwoLosteks_EachSaveOnlyWhatTheyChange()
+    {
+        var first = new ViewState(_folder);
+        var second = new ViewState(_folder);
+
+        first.SetWrap(true);
+        first.SetFilterHeight(250);
+        second.SetWindow(new WindowPlace(10, 20, 800, 600, 96, false));
+        var after = new ViewState(_folder);
+
+        Assert.True(after.Wrap);
+        Assert.Equal(250, after.FilterHeight);
+        Assert.Equal(new WindowPlace(10, 20, 800, 600, 96, false), after.Window);
+    }
+
+    [Fact]
+    public void AStateFileThatsBeenSavedOver_IsReplacedWithWhatThisLostekHas()
+    {
+        var state = new ViewState(_folder);
+        state.SetWrap(true);
+        File.WriteAllBytes(state.Path, [0x00, 0x77, 0x00, 0x01]);
+
+        state.SetFilterHeight(250);
+        var after = new ViewState(_folder);
+
+        Assert.True(after.Wrap);
+        Assert.Equal(250, after.FilterHeight);
+    }
+
+    [Fact]
+    public void SetWindow_TheSamePlaceAgain_DoesntWriteTheFile()
+    {
+        var state = new ViewState(_folder);
+        var place = new WindowPlace(10, 20, 800, 600, 96, false);
+        state.SetWindow(place);
+        File.Delete(state.Path);
+
+        state.SetWindow(place);
+        state.SetFilterHeight(0);
+
+        Assert.False(File.Exists(state.Path));
+    }
+
+    [Fact]
+    public void Format_WithoutAWindowOrFilterHeight_LeavesTheirLinesOut()
+    {
+        string text = ViewState.Format(new StateValues(false, null, 0));
+
+        Assert.DoesNotContain("window =", text);
+        Assert.DoesNotContain("window-dpi", text);
+        Assert.DoesNotContain("maximised", text);
+        Assert.DoesNotContain("filter-height", text);
+    }
+
+    [Fact]
+    public void Parse_AWindowWithoutItsDpi_TakesItAs96()
+    {
+        var (_, window, _) = ViewState.Parse("window = 1, 2, 300, 400\nmaximised = on\n");
+
+        Assert.Equal(new WindowPlace(1, 2, 300, 400, 96, true), window);
+    }
+
+    [Theory]
+    [InlineData("window = 1, 2, 300\n")]
+    [InlineData("window = 1, 2, 300, 400, 5\n")]
+    [InlineData("window = 1, 2, wide, 400\n")]
+    [InlineData("window = 1, 2, 0, 400\n")]
+    [InlineData("window = 1, 2, 300, -400\n")]
+    [InlineData("window = 1, 2, 300, 4000000\n")]
+    [InlineData("maximised = on\n")]
+    public void Parse_AWindowThatIsntAllThere_IsLeftToWindows(string text)
+    {
+        Assert.Null(ViewState.Parse(text).Window);
+    }
+
+    [Theory]
+    [InlineData("window-dpi = 20\n")]
+    [InlineData("window-dpi = 5000\n")]
+    [InlineData("window-dpi = lots\n")]
+    public void Parse_ADpiOutOfRange_StaysAt96(string dpi)
+    {
+        Assert.Equal(96u, ViewState.Parse("window = 1, 2, 300, 400\n" + dpi).Window?.Dpi);
+    }
+
+    [Theory]
+    [InlineData("filter-height = -5\n")]
+    [InlineData("filter-height = tall\n")]
+    [InlineData("filter-height = 999999\n")]
+    public void Parse_AFilterHeightThatCantBeRead_IsTheDefault(string text)
+    {
+        Assert.Equal(0, ViewState.Parse(text).FilterHeight);
     }
 
     [Fact]

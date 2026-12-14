@@ -75,6 +75,9 @@ internal static unsafe class FilterPane
     private static int _resizeFromY;
     private static int _resizeFromHeight;
 
+    // The height asked for when the drag started, so a click that doesn't move it saves nothing.
+    private static int _heightBeforeResize;
+
     public static bool Visible { get; private set; }
 
     /// <summary>
@@ -99,6 +102,9 @@ internal static unsafe class FilterPane
 
     private static int HeaderHeight => Scale(26);
 
+    // The header and two rows: the smallest the pane's drawn.
+    private static int LeastHeight => HeaderHeight + 2 * _workspace.LineHeight;
+
     private static int VisibleRows => Math.Max(1, (_clientHeight - HeaderHeight) / _workspace.LineHeight);
 
     /// <summary>
@@ -121,6 +127,9 @@ internal static unsafe class FilterPane
         _focusView = focusView;
         _arrow = LoadCursorW(0, IDC_ARROW);
         _sizeNs = LoadCursorW(0, IDC_SIZENS);
+
+        // Saved at 96 DPI, which is what the pane starts at until it's told otherwise.
+        _height = workspace.State.FilterHeight;
 
         fixed (char* paneClass = "Lostek.Filter")
         {
@@ -227,7 +236,7 @@ internal static unsafe class FilterPane
         int total = Math.Max(0, area.bottom - area.top);
         if (_height == 0) _height = total * 2 / 5;
 
-        int least = HeaderHeight + 2 * _workspace.LineHeight;
+        int least = LeastHeight;
         int height = Math.Min(total, Math.Clamp(_height, least, Math.Max(least, total - Scale(60))));
         MoveWindow(_hwnd, area.left, area.bottom - height, Math.Max(0, area.right - area.left), height, 1);
         ShowWindow(_hwnd, SW_SHOW);
@@ -275,6 +284,7 @@ internal static unsafe class FilterPane
                 if (_resizing) ReleaseCapture();
                 return 0;
             case WM_CAPTURECHANGED:
+                if (_resizing && _height != _heightBeforeResize) SaveHeight();
                 _resizing = false;
                 return 0;
             case WM_VSCROLL:
@@ -323,6 +333,7 @@ internal static unsafe class FilterPane
                     POINT at;
                     GetCursorPos(&at);
                     _resizing = true;
+                    _heightBeforeResize = _height;
                     _resizeFromY = at.y;
                     _resizeFromHeight = _clientHeight;
                     SetCapture(_hwnd);
@@ -389,6 +400,16 @@ internal static unsafe class FilterPane
         GetCursorPos(&at);
         _height = Math.Max(0, _resizeFromHeight - (at.y - _resizeFromY));
         _relayout();
+    }
+
+    /// <summary>
+    /// Saves the height the pane's been dragged to, at 96 DPI. Dragged right down, it's the least
+    /// the pane can be, as it's drawn, rather than 0, which would mean it hadn't been dragged.
+    /// </summary>
+    private static void SaveHeight()
+    {
+        _height = Math.Max(_height, LeastHeight);
+        _workspace.State.SetFilterHeight(Math.Max(1, (int)(_height * 96L / _dpi)));
     }
 
     /// <summary>
