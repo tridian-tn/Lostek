@@ -7,8 +7,9 @@ namespace Lostek;
 /// </summary>
 internal sealed class SearchTicks
 {
-    // The searches as they were when the ticks were last brought up to date with them. Every
-    // ticked one is among them.
+    // The searches as they were when the ticks were last brought up to date with them, and while
+    // it's waiting to see if any that are missing come back, those after them. Every ticked one is
+    // among them.
     private SavedSearch[] _known = [];
     private List<SavedSearch> _ticked = [];
     private bool _waiting;
@@ -34,6 +35,7 @@ internal sealed class SearchTicks
     public void Clear()
     {
         _ticked.Clear();
+        _known = [];
         _waiting = false;
     }
 
@@ -41,13 +43,13 @@ internal sealed class SearchTicks
     /// Ticks a search picked from a menu, or unticks it if it was ticked. The file may have been
     /// read again while the menu was open, so it's looked for among the searches there are now.
     /// </summary>
-    /// <param name="picked">The search</param>
+    /// <param name="picked">Which of <paramref name="listed"/> was picked</param>
     /// <param name="listed">The searches the menu was made from</param>
     /// <param name="now">The searches there are now</param>
     /// <returns>False if it's gone, so there's nothing to tick</returns>
-    public bool Toggle(SavedSearch picked, SavedSearch[] listed, SavedSearch[] now)
+    public bool Toggle(int picked, SavedSearch[] listed, SavedSearch[] now)
     {
-        if (Find(picked, listed, now) is not { } search) return false;
+        if (Match(listed, now)[picked] is not { } search) return false;
         if (_ticked.RemoveAll(ticked => ReferenceEquals(ticked, search)) > 0) return true;
 
         if (!IsIn(_known, search)) _known = _waiting ? [.. _known, search] : now;
@@ -56,8 +58,8 @@ internal sealed class SearchTicks
     }
 
     /// <summary>
-    /// Takes in searches that have been read again. If any ticked one isn't there, every tick's
-    /// left as it was until <see cref="Settle"/>: the file may be halfway through being saved.
+    /// Takes in searches that have been read again. Any ticked one that isn't there stays ticked
+    /// until <see cref="Settle"/>: the file may be halfway through being saved.
     /// </summary>
     /// <param name="now">The searches there are now</param>
     public void Follow(SavedSearch[] now) => Follow(now, settled: false);
@@ -77,49 +79,51 @@ internal sealed class SearchTicks
 
     private void Follow(SavedSearch[] now, bool settled)
     {
-        var found = new List<SavedSearch>();
-        foreach (var ticked in _ticked)
+        var found = Match(_known, now);
+        List<SavedSearch> ticked = [], missing = [];
+        for (int i = 0; i < found.Length; i++)
         {
-            if (Find(ticked, _known, now) is { } search) found.Add(search);
+            if (found[i] is null) missing.Add(_known[i]);
+            if (Contains(_known[i]) && (found[i] ?? (settled ? null : _known[i])) is { } search) ticked.Add(search);
         }
 
-        _waiting = !settled && found.Count < _ticked.Count;
-        if (_waiting) return;
-
-        _ticked = found;
-        _known = now;
+        // Unticked ones that are missing are kept too while it waits, as it takes all of those with
+        // a name to tell which is which when they're back.
+        _waiting = !settled && missing.Exists(Contains);
+        _known = _waiting ? [.. now, .. missing] : now;
+        _ticked = ticked;
     }
 
     /// <summary>
-    /// Finds a search again among searches that have since been read afresh. Of those with its
-    /// name, it's the one that searches for the same thing, or else it's been edited: the ones
-    /// with no match on either side are paired up in order.
+    /// Finds searches again among ones that have since been read afresh. Each goes with one that's
+    /// just the same if there is one. The rest may have been edited, so those left over on either
+    /// side with the same name are paired up in order.
     /// </summary>
-    /// <param name="search">The search, one of <paramref name="before"/></param>
     /// <param name="before">The searches as they were</param>
     /// <param name="now">The searches as they are</param>
-    /// <returns>The search as it is now; null if it's gone</returns>
-    private static SavedSearch? Find(SavedSearch search, SavedSearch[] before, SavedSearch[] now)
+    /// <returns>What each of <paramref name="before"/> is now; null for one that's gone</returns>
+    private static SavedSearch?[] Match(SavedSearch[] before, SavedSearch[] now)
     {
-        var left = now.Where(other => other.Name == search.Name).ToList();
-        int edited = 0;
-        int nth = -1;
-        foreach (var old in before)
+        var found = new SavedSearch?[before.Length];
+        var left = now.ToList();
+        for (int i = 0; i < before.Length; i++) found[i] = Take(left, before[i].Equals);
+        for (int i = 0; i < before.Length; i++)
         {
-            if (old.Name != search.Name) continue;
-
-            int same = left.FindIndex(old.SameSearchAs);
-            if (ReferenceEquals(old, search))
-            {
-                if (same >= 0) return left[same];
-                nth = edited;
-            }
-
-            if (same >= 0) left.RemoveAt(same);
-            else edited++;
+            string name = before[i].Name;
+            found[i] ??= Take(left, search => search.Name == name);
         }
 
-        return nth >= 0 && nth < left.Count ? left[nth] : null;
+        return found;
+    }
+
+    private static SavedSearch? Take(List<SavedSearch> searches, Predicate<SavedSearch> wanted)
+    {
+        int index = searches.FindIndex(wanted);
+        if (index < 0) return null;
+
+        var taken = searches[index];
+        searches.RemoveAt(index);
+        return taken;
     }
 
     private static bool IsIn(IEnumerable<SavedSearch> searches, SavedSearch search) => searches.Any(other => ReferenceEquals(other, search));

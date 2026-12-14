@@ -227,12 +227,13 @@ internal static unsafe class FilterPane
 
     /// <summary>
     /// Takes ticks from saved searches that have gone, once a poll's found their file as it was at
-    /// the last one. While the file can't be used at all, they stay: the searches may well be back
-    /// when it's put right.
+    /// the last one. While the file can't be opened or used at all, they stay: the searches may
+    /// well be back when it can.
     /// </summary>
     public static void SearchesSettled()
     {
-        if (_workspace.Searches.Problem is null && Ticked.Settle(_workspace.Searches.Searches)) TickedChanged();
+        var file = _workspace.Searches;
+        if (!file.ReadFailed && file.Problem is null && Ticked.Settle(file.Searches)) TickedChanged();
     }
 
     /// <summary>
@@ -679,7 +680,7 @@ internal static unsafe class FilterPane
                 return;
             }
 
-            if (Ticked.Toggle(searches[chosen - 1], searches, _workspace.Searches.Searches)) TickedChanged();
+            if (Ticked.Toggle(chosen - 1, searches, _workspace.Searches.Searches)) TickedChanged();
         }
     }
 

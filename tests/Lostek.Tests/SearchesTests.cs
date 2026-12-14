@@ -118,6 +118,24 @@ public sealed class SavedSearchesTests : IDisposable
     }
 
     [Fact]
+    public void AFileThatCantBeOpened_SaysSo_UntilItsReadAgain()
+    {
+        var searches = new SavedSearches();
+        File.WriteAllText(searches.Path, "- new | new\n");
+        File.SetLastWriteTimeUtc(searches.Path, DateTime.UtcNow.AddMinutes(1));
+
+        using (File.Open(searches.Path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.False(searches.ReloadIfChanged());
+            Assert.True(searches.ReadFailed);
+        }
+
+        Assert.True(searches.ReloadIfChanged());
+        Assert.False(searches.ReadFailed);
+        Assert.Equal("new", Assert.Single(searches.Searches).Name);
+    }
+
+    [Fact]
     public void Defaults_AllRead()
     {
         Assert.Equal(3, SavedSearches.Parse(SavedSearches.DefaultText, out int bad).Length);

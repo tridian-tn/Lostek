@@ -70,6 +70,12 @@ internal abstract class ConfigFile
     public ConfigProblem? Problem { get; private set; }
 
     /// <summary>
+    /// Gets whether the file couldn't be opened when it was last looked at, as when an editor's
+    /// still saving it, so what was read before may be out of date.
+    /// </summary>
+    public bool ReadFailed { get; private set; }
+
+    /// <summary>
     /// Says what's wrong with the file, for the title bar: the whole file, or which lines.
     /// </summary>
     /// <returns>The description, or null when nothing is</returns>
@@ -121,9 +127,11 @@ internal abstract class ConfigFile
         try
         {
             lastWrite = File.GetLastWriteTimeUtc(Path);
+            ReadFailed = false;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            ReadFailed = true;
             return false;
         }
 
@@ -164,12 +172,14 @@ internal abstract class ConfigFile
             Problem = problem;
             Apply(read?.Text ?? _defaultText);
             if (read is null) BadLines = [];
+            ReadFailed = false;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // The editor may still have the file open mid-save; the next poll tries again.
             _lastWrite = default;
+            ReadFailed = true;
             return false;
         }
     }

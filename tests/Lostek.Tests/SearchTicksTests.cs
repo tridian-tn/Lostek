@@ -74,7 +74,7 @@ public class SearchTicksTests
         var listed = Searches("Errors|error", "Warnings|warn");
         var now = Searches("Warnings|warn|caution", "Errors|error");
 
-        Assert.True(_ticks.Toggle(listed[1], listed, now));
+        Assert.True(_ticks.Toggle(1, listed, now));
 
         Assert.Equal([true, false], now.Select(_ticks.Contains));
     }
@@ -84,7 +84,7 @@ public class SearchTicksTests
     {
         var listed = Searches("Errors|error", "Warnings|warn");
 
-        Assert.False(_ticks.Toggle(listed[0], listed, Searches("Problems|error", "Warnings|warn")));
+        Assert.False(_ticks.Toggle(0, listed, Searches("Problems|error", "Warnings|warn")));
 
         Assert.Equal(0, _ticks.Count);
     }
@@ -97,13 +97,43 @@ public class SearchTicksTests
         _ticks.Follow(now);
 
         Tick(now, 0);
-        Assert.Equal(["error", "warn"], Ticked());
+        Assert.Equal(["warn", "error"], Ticked());
 
         _ticks.Settle(now);
         Assert.Equal(["warn"], Ticked());
     }
 
-    private void Tick(SavedSearch[] searches, int index) => Assert.True(_ticks.Toggle(searches[index], searches, searches));
+    [Fact]
+    public void WhileASearchIsMissing_TheOthersCanStillBeTickedAndUnticked()
+    {
+        var before = Searches("Errors|error", "Warnings|warn", "Slow|ms");
+        Tick(before, 0);
+        Tick(before, 1);
+        var now = Searches("Warnings|warn", "Slow|ms");
+
+        _ticks.Follow(now);
+        Assert.Equal([true, false], now.Select(_ticks.Contains));
+
+        Tick(now, 0);
+        Tick(now, 1);
+        Assert.Equal([false, true], now.Select(_ticks.Contains));
+
+        _ticks.Settle(now);
+        Assert.Equal(["ms"], Ticked());
+    }
+
+    [Fact]
+    public void AnEditedSearch_IsFoundAgain_AfterAReadWithNeitherOfItsName()
+    {
+        Tick(Searches("Errors|error", "Errors|fatal"), 1);
+
+        _ticks.Follow([]);
+        _ticks.Follow(Searches("Errors|error", "Errors|panic"));
+
+        Assert.Equal(["panic"], Ticked());
+    }
+
+    private void Tick(SavedSearch[] searches, int index) => Assert.True(_ticks.Toggle(index, searches, searches));
 
     private string[] Ticked() => _ticks.Searches.Select(search => search.Pattern).ToArray();
 
