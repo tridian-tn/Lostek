@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Lostek;
 
 /// <summary>
@@ -8,31 +10,17 @@ namespace Lostek;
 /// <param name="MatchCase">Whether case has to match</param>
 /// <param name="Regex">Whether the pattern's a regex</param>
 /// <param name="Exclude">Whether the filter pane lists the lines that don't match</param>
-internal readonly record struct SavedSearch(string Name, string Pattern, bool MatchCase, bool Regex, bool Exclude)
+/// <remarks>
+/// It's a class to keep the exe small: native AOT compiles lists and LINQ again for each struct
+/// they're used with, but shares one copy among classes.
+/// </remarks>
+internal sealed record SavedSearch(string Name, string Pattern, bool MatchCase, bool Regex, bool Exclude)
 {
     /// <summary>
     /// Says whether it searches for the same thing as another, whatever either's called.
     /// </summary>
     public bool SameSearchAs(SavedSearch other) =>
         Pattern == other.Pattern && MatchCase == other.MatchCase && Regex == other.Regex && Exclude == other.Exclude;
-
-    /// <summary>
-    /// Pairs each search with something to know it by that stays the same when it's edited: its
-    /// name, and which of the searches with that name it is, counting from 0, so two with the
-    /// same name are told apart.
-    /// </summary>
-    /// <param name="searches">The searches, in the file's order</param>
-    /// <returns>Each search with its key</returns>
-    public static IEnumerable<(SavedSearch Search, (string Name, int Nth) Key)> Keyed(IEnumerable<SavedSearch> searches)
-    {
-        var seen = new Dictionary<string, int>();
-        foreach (var search in searches)
-        {
-            int nth = seen.GetValueOrDefault(search.Name);
-            seen[search.Name] = nth + 1;
-            yield return (search, (search.Name, nth));
-        }
-    }
 
     /// <summary>
     /// Writes it as a line of the searches file.
@@ -165,9 +153,9 @@ internal sealed class SavedSearches : ConfigFile
         BadLines = bad;
     }
 
-    private static bool TryParse(string line, out SavedSearch search)
+    private static bool TryParse(string line, [NotNullWhen(true)] out SavedSearch? search)
     {
-        search = default;
+        search = null;
         string[] parts = line.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 2) return false;
 

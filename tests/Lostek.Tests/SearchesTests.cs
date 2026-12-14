@@ -118,36 +118,25 @@ public sealed class SavedSearchesTests : IDisposable
     }
 
     [Fact]
+    public void AFileBeingWritten_IsntUpToDate_EvenIfItsTimeHasntMoved()
+    {
+        var searches = new SavedSearches();
+        Assert.True(searches.IsUpToDate());
+
+        using (File.Open(searches.Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) Assert.False(searches.IsUpToDate());
+        Assert.True(searches.IsUpToDate());
+
+        File.SetLastWriteTimeUtc(searches.Path, DateTime.UtcNow.AddMinutes(1));
+        Assert.False(searches.IsUpToDate());
+
+        Assert.True(searches.ReloadIfChanged());
+        Assert.True(searches.IsUpToDate());
+    }
+
+    [Fact]
     public void Defaults_AllRead()
     {
         Assert.Equal(3, SavedSearches.Parse(SavedSearches.DefaultText, out int bad).Length);
         Assert.Equal(0, bad);
-    }
-}
-
-public class SavedSearchKeyTests
-{
-    [Fact]
-    public void Keyed_TellsSearchesWithTheSameNameApart_InTheFilesOrder()
-    {
-        SavedSearch[] searches =
-        [
-            new("Errors", "error", false, false, false),
-            new("Warnings", "warn", false, false, false),
-            new("Errors", "ERROR", true, false, false),
-        ];
-
-        var keys = SavedSearch.Keyed(searches).Select(entry => entry.Key).ToArray();
-
-        Assert.Equal([("Errors", 0), ("Warnings", 0), ("Errors", 1)], keys);
-    }
-
-    [Fact]
-    public void Keyed_KeepsAKey_WhenTheSearchIsEdited()
-    {
-        SavedSearch[] before = [new("Errors", "error", false, false, false)];
-        SavedSearch[] after = [new("Errors", "error|fatal", false, true, false)];
-
-        Assert.Equal(SavedSearch.Keyed(before).Single().Key, SavedSearch.Keyed(after).Single().Key);
     }
 }

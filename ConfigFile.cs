@@ -131,6 +131,24 @@ internal abstract class ConfigFile
     }
 
     /// <summary>
+    /// Says whether what was last read is still what's in the file, and nothing's writing to it.
+    /// The time alone doesn't say so: a file can be held open by an editor that's about to write.
+    /// </summary>
+    /// <returns>False if it's changed, or can't be opened to see</returns>
+    public bool IsUpToDate()
+    {
+        try
+        {
+            using var file = File.Open(Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return File.GetLastWriteTimeUtc(Path) == _lastWrite;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Takes in the file's text, replacing whatever was read before.
     /// </summary>
     /// <param name="text">The file's contents</param>
