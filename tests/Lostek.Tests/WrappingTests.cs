@@ -67,4 +67,23 @@ public class WrappingTests
         Assert.All(rows[..^1], row => Assert.True(row.Length <= 31, $"'{row}' is longer than the width"));
         Assert.Equal(["2026-12-10 14:00:00 [ERROR] ", "Request failed for ", "/api/orders/1234 after 3 ", "retries"], rows);
     }
+
+    [Fact]
+    public void RowEnd_NothingFits_TakesOneCharacter()
+    {
+        Assert.Equal(1, Wrapping.RowEnd("abc", 0, 0));
+    }
+
+    [Fact]
+    public void RowEnd_NothingFits_AndOneCharacterLeft_EndsTheLine()
+    {
+        // As in a minimised window, where the width is next to nothing.
+        Assert.Equal(3, Wrapping.RowEnd("abc", 2, 0));
+    }
+
+    [Fact]
+    public void RowEnd_AnEmptyLine_EndsWhereItStarts()
+    {
+        Assert.Equal(0, Wrapping.RowEnd("", 0, 0));
+    }
 }

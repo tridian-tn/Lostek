@@ -17,10 +17,10 @@ internal static class Wrapping
     /// <returns>Where the row ends (exclusive), always past <paramref name="start"/> unless the line's empty</returns>
     public static int RowEnd(ReadOnlySpan<char> text, int start, int fit)
     {
-        if (fit >= text.Length - start) return text.Length;
-
-        // At least one character, or a window narrower than a character would never get anywhere.
+        // At least one character, or a window narrower than a character (a minimised one, say)
+        // would never get anywhere. That's before checking what's left, which may be just one.
         fit = Math.Max(1, fit);
+        if (fit >= text.Length - start) return text.Length;
 
         // The character just past the width is included: if it's a space, breaking there fits exactly.
         int space = text.Slice(start, fit + 1).LastIndexOf(' ');
