@@ -124,30 +124,3 @@ public sealed class SavedSearchesTests : IDisposable
         Assert.Equal(0, bad);
     }
 }
-
-public class SavedSearchKeyTests
-{
-    [Fact]
-    public void Keyed_TellsSearchesWithTheSameNameApart_InTheFilesOrder()
-    {
-        SavedSearch[] searches =
-        [
-            new("Errors", "error", false, false, false),
-            new("Warnings", "warn", false, false, false),
-            new("Errors", "ERROR", true, false, false),
-        ];
-
-        var keys = SavedSearch.Keyed(searches).Select(entry => entry.Key).ToArray();
-
-        Assert.Equal(["Errors\00", "Warnings\00", "Errors\01"], keys);
-    }
-
-    [Fact]
-    public void Keyed_KeepsAKey_WhenTheSearchIsEdited()
-    {
-        SavedSearch[] before = [new("Errors", "error", false, false, false)];
-        SavedSearch[] after = [new("Errors", "error|fatal", false, true, false)];
-
-        Assert.Equal(SavedSearch.Keyed(before).Single().Key, SavedSearch.Keyed(after).Single().Key);
-    }
-}

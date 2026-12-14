@@ -567,11 +567,13 @@ internal static unsafe class MainWindow
     /// Reads the saved searches file again if it's been edited, so a menu of them is up to date
     /// even between polls.
     /// </summary>
-    public static void ReloadSearches()
+    /// <returns>True if it was read again</returns>
+    public static bool ReloadSearches()
     {
-        if (!Workspace.Searches.ReloadIfChanged()) return;
+        if (!Workspace.Searches.ReloadIfChanged()) return false;
         FilterPane.SearchesChanged();
         UpdateTitle();
+        return true;
     }
 
     /// <summary>
@@ -1258,7 +1260,7 @@ internal static unsafe class MainWindow
         }
 
         if (Workspace.Settings.ReloadIfChanged()) SettingsChanged();
-        ReloadSearches();
+        if (!ReloadSearches()) FilterPane.SearchesSettled();
 
         // A tab whose file goes missing, or comes back, gets a longer or shorter label.
         bool relabelled = false;

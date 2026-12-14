@@ -58,9 +58,9 @@ internal static unsafe class FilterPane
     private static Matcher? _matcher;
     private static bool _exclude;
 
-    // The saved searches ticked in the pane, each by its key, so two with the same name are ticked
-    // apart. While any are, they're what it filters by, rather than the Find bar's search.
-    private static readonly List<string> Ticked = [];
+    // The saved searches ticked in the pane. While any are, they're what it filters by, rather than
+    // the Find bar's search.
+    private static readonly SearchTicks Ticked = new();
 
     // What it's filtering by, as worked out when it last started, and the ticked searches that
     // went into it, so a reload that leaves them as they were doesn't start it again.
@@ -214,17 +214,25 @@ internal static unsafe class FilterPane
     }
 
     /// <summary>
-    /// Takes in saved searches that have been read again: ticks go from any that have gone, and
-    /// ticked ones that have changed are filtered by as they are now.
+    /// Takes in saved searches that have been read again: ticked ones that have changed are
+    /// filtered by as they are now.
     /// </summary>
     public static void SearchesChanged()
     {
         if (Ticked.Count == 0) return;
 
-        var keys = SavedSearch.Keyed(_workspace.Searches.Searches).Select(entry => entry.Key).ToHashSet();
-        Ticked.RemoveAll(key => !keys.Contains(key));
-        if (TickedSearches().SequenceEqual(_filteredBy)) return;
-        TickedChanged();
+        Ticked.Follow(_workspace.Searches.Searches);
+        if (!Ticked.Searches.SequenceEqual(_filteredBy)) TickedChanged();
+    }
+
+    /// <summary>
+    /// Takes ticks from saved searches that have gone, once a poll's found their file as it was at
+    /// the last one. While the file can't be used at all, they stay: the searches may well be back
+    /// when it's put right.
+    /// </summary>
+    public static void SearchesSettled()
+    {
+        if (_workspace.Searches.Problem is null && Ticked.Settle(_workspace.Searches.Searches)) TickedChanged();
     }
 
     /// <summary>
@@ -588,7 +596,7 @@ internal static unsafe class FilterPane
         _follow = true;
 
         _lines = CurrentLines();
-        _filteredBy = [.. TickedSearches()];
+        _filteredBy = [.. Ticked.Searches];
         if (_lines is { } lines && _active() is { } tab)
         {
             nint hwnd = _hwnd;
@@ -607,12 +615,9 @@ internal static unsafe class FilterPane
     /// <returns>The filter; null if there's nothing to filter by</returns>
     private static LineFilter? CurrentLines()
     {
-        if (Ticked.Count > 0) return LineFilter.Combine(TickedSearches());
+        if (Ticked.Count > 0) return LineFilter.Combine(Ticked.Searches);
         return _matcher is { } matcher ? LineFilter.For(matcher, _exclude) : null;
     }
-
-    private static IEnumerable<SavedSearch> TickedSearches() =>
-        SavedSearch.Keyed(_workspace.Searches.Searches).Where(entry => Ticked.Contains(entry.Key)).Select(entry => entry.Search);
 
     /// <summary>
     /// Names a saved search as the pane shows it: "not" before one that excludes.
@@ -630,12 +635,12 @@ internal static unsafe class FilterPane
         while (true)
         {
             MainWindow.ReloadSearches();
-            var searches = SavedSearch.Keyed(_workspace.Searches.Searches).Take(MostSearches).ToArray();
+            var searches = _workspace.Searches.Searches;
             nint menu = CreatePopupMenu();
-            for (int i = 0; i < searches.Length; i++)
+            for (int i = 0; i < Math.Min(searches.Length, MostSearches); i++)
             {
-                var (search, key) = searches[i];
-                uint flags = MF_STRING | (Ticked.Contains(key) ? MF_CHECKED : 0);
+                var search = searches[i];
+                uint flags = MF_STRING | (Ticked.Contains(search) ? MF_CHECKED : 0);
 
                 // One whose regex is broken is left out of the filter, so it says so here.
                 string label = Matcher.Create(search.Pattern, search.Regex, search.MatchCase, out _) is null
@@ -674,9 +679,7 @@ internal static unsafe class FilterPane
                 return;
             }
 
-            var picked = searches[chosen - 1].Key;
-            if (!Ticked.Remove(picked)) Ticked.Add(picked);
-            TickedChanged();
+            if (Ticked.Toggle(searches[chosen - 1], searches, _workspace.Searches.Searches)) TickedChanged();
         }
     }
 
@@ -922,7 +925,7 @@ internal static unsafe class FilterPane
     /// <summary>
     /// Names the ticked saved searches, for the header and an exported file's name.
     /// </summary>
-    private static string TickedNames() => string.Join(", ", TickedSearches().Select(Named));
+    private static string TickedNames() => string.Join(", ", _filteredBy.Select(Named));
 
     /// <summary>
     /// Gets the chosen rows, as counted from the first line the filter found, earliest first.
