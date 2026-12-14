@@ -4,9 +4,10 @@
 # Colours are RRGGBB hex (a leading # is fine), or - for the normal colour.
 # Options start with + and run together, like +case+bold:
 #   +case    match case, which is otherwise ignored
+#   +regex   the text is a regular expression, such as took \d+ ms
 #   +invert  colour the lines that don't contain the text
 #   +bold, +italic, +underline, +strike  draw the line in that style
-# The text is matched anywhere in the line and can contain spaces; put it in
+# The text is found anywhere in the line and can contain spaces; put it in
 # "quotes" to keep spaces at its start or end. The first rule that matches wins.
 #
 # View > Highlighting (Ctrl+H) edits these for you. Save this file and Lostek picks

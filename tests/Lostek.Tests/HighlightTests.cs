@@ -117,6 +117,76 @@ public class HighlightFormatTests
     }
 
     [Theory]
+    [InlineData("took 1500 ms", true)]
+    [InlineData("TOOK 25 MS", true)]
+    [InlineData("took a while", false)]
+    public void Matches_ARegex(string line, bool expected)
+    {
+        Assert.Equal(expected, new HighlightRule(@"took \d+ ms", null, null, IsRegex: true).Matches(line));
+    }
+
+    [Theory]
+    [InlineData("ERROR here", true)]
+    [InlineData("error here", false)]
+    public void Matches_ARegex_CanMatchCase(string line, bool expected)
+    {
+        Assert.Equal(expected, new HighlightRule("ERR(OR)?", null, null, MatchCase: true, IsRegex: true).Matches(line));
+    }
+
+    [Fact]
+    public void Matches_ARegexThatMatchesNothing_ColoursBlankLines()
+    {
+        var rule = new HighlightRule("^$", null, null, IsRegex: true);
+
+        Assert.True(rule.Matches(""));
+        Assert.False(rule.Matches("text"));
+    }
+
+    [Fact]
+    public void Matches_ARegex_TreatsItsCharactersAsPattern_AndPlainTextDoesnt()
+    {
+        Assert.True(new HighlightRule("a.c", null, null, IsRegex: true).Matches("abc"));
+        Assert.False(new HighlightRule("a.c", null, null).Matches("abc"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Matches_ABrokenRegex_ColoursNothing_EvenInverted(bool invert)
+    {
+        var rule = new HighlightRule("error[", null, null, Invert: invert, IsRegex: true);
+
+        Assert.False(rule.Matches("an error[ here"));
+        Assert.False(rule.Matches("all fine"));
+    }
+
+    [Fact]
+    public void PatternError_SaysWhatsWrong_OnlyForABrokenRegex()
+    {
+        Assert.Null(new HighlightRule("error[", null, null).PatternError);
+        Assert.Null(new HighlightRule("error|fail", null, null, IsRegex: true).PatternError);
+        Assert.Contains("character", new HighlightRule("error[", null, null, IsRegex: true).PatternError);
+    }
+
+    [Fact]
+    public void Format_WritesRegex_AndReadsBack()
+    {
+        var rule = new HighlightRule(@"^\d{4}-\d\d .*\bfailed\b", null, 0xC8C8FF, MatchCase: true, IsRegex: true);
+
+        Assert.Equal(@"FFC8C8  -       +regex+case ^\d{4}-\d\d .*\bfailed\b", rule.Format());
+        Assert.Equal(rule, Assert.Single(HighlightRules.Parse(rule.Format(), out _)));
+    }
+
+    [Fact]
+    public void Parse_ABrokenRegex_IsALineThatCantBeRead()
+    {
+        var rules = HighlightRules.Parse("FFC8C8  -  +regex error[\nFFC8C8  -  +regex error\n", out int bad);
+
+        Assert.Equal(1, bad);
+        Assert.Equal("error", Assert.Single(rules).Needle);
+    }
+
+    [Theory]
     [InlineData("all fine", true)]
     [InlineData("an error", false)]
     public void Matches_CanBeInverted(string line, bool expected)

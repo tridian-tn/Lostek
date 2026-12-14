@@ -1,12 +1,14 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Lostek;
 
 /// <summary>
-/// Colours a whole line when it contains some text (or, inverted, when it doesn't), and can draw
-/// it bold, italic, underlined or struck through. Colours are Win32 COLORREFs (0x00BBGGRR); null means the view's normal colour.
+/// Colours a whole line when it contains some text or matches a regular expression (or, inverted,
+/// when it doesn't), and can draw it bold, italic, underlined or struck through. Colours are Win32
+/// COLORREFs (0x00BBGGRR); null means the view's normal colour.
 /// </summary>
-/// <param name="Needle">The text to look for</param>
+/// <param name="Needle">The text to look for, or the regular expression</param>
 /// <param name="Fore">The text colour</param>
 /// <param name="Back">The background colour</param>
 /// <param name="MatchCase">Whether case has to match; otherwise it's ignored</param>
@@ -15,8 +17,20 @@ namespace Lostek;
 /// <param name="Italic">Whether to draw the line in italic</param>
 /// <param name="Underline">Whether to underline the line</param>
 /// <param name="Strikeout">Whether to strike the line through</param>
-internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? Back, bool MatchCase = false, bool Invert = false, bool Bold = false, bool Italic = false, bool Underline = false, bool Strikeout = false)
+/// <param name="IsRegex">Whether <paramref name="Needle"/> is a regular expression rather than plain text</param>
+internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? Back, bool MatchCase = false, bool Invert = false, bool Bold = false, bool Italic = false, bool Underline = false, bool Strikeout = false, bool IsRegex = false)
 {
+    /// <summary>
+    /// How long a rule's regex gets on one line before it's taken as not matching. It's short, as
+    /// every line on screen is matched each time the log's drawn: a pattern that backtracks
+    /// without end slows drawing down rather than stopping it.
+    /// </summary>
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(20);
+
+    // Regexes already made, by pattern and whether case matters; null for a broken pattern.
+    private static readonly Dictionary<(string Pattern, bool MatchCase), Regex?> Made = [];
+    private static readonly Lock MadeLock = new();
+
     /// <summary>
     /// Gets how the rule's lines are drawn, for picking the font.
     /// </summary>
@@ -29,8 +43,64 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
     /// </summary>
     /// <param name="line">The line's text</param>
     /// <returns>True if the rule colours the line</returns>
-    public bool Matches(ReadOnlySpan<char> line) =>
-        line.Contains(Needle, MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) != Invert;
+    public bool Matches(ReadOnlySpan<char> line)
+    {
+        if (!IsRegex) return line.Contains(Needle, MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) != Invert;
+
+        // A broken pattern, or one that takes too long, colours nothing, inverted or not.
+        if (RegexFor(Needle, MatchCase) is not { } regex) return false;
+        try
+        {
+            return regex.IsMatch(line) != Invert;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gets what's wrong with the rule's regular expression, in words; null if it's not one, or
+    /// there's nothing wrong with it.
+    /// </summary>
+    public string? PatternError => IsRegex ? Make(Needle, MatchCase, out string? error) is null ? error : null : null;
+
+    /// <summary>
+    /// Gets a regex that's been made already, or makes it and keeps it.
+    /// </summary>
+    /// <returns>The regex; null if the pattern's broken</returns>
+    private static Regex? RegexFor(string pattern, bool matchCase)
+    {
+        lock (MadeLock)
+        {
+            if (Made.TryGetValue((pattern, matchCase), out var regex)) return regex;
+
+            // Typing a pattern in the Highlight rules window makes one for every character typed.
+            if (Made.Count >= 256) Made.Clear();
+            return Made[(pattern, matchCase)] = Make(pattern, matchCase, out _);
+        }
+    }
+
+    /// <summary>
+    /// Makes a rule's regex. An empty match counts, so ^$ can colour the blank lines.
+    /// </summary>
+    /// <param name="pattern">The regular expression</param>
+    /// <param name="matchCase">Whether case has to match</param>
+    /// <param name="error">What's wrong with the pattern, in words; null if nothing is</param>
+    /// <returns>The regex; null if the pattern's broken</returns>
+    private static Regex? Make(string pattern, bool matchCase, out string? error)
+    {
+        error = null;
+        try
+        {
+            return new Regex(pattern, RegexOptions.CultureInvariant | (matchCase ? RegexOptions.None : RegexOptions.IgnoreCase), RegexTimeout);
+        }
+        catch (RegexParseException e)
+        {
+            error = Matcher.Describe(e);
+            return null;
+        }
+    }
 
     /// <summary>
     /// Writes the rule as a line of the rules file.
@@ -39,6 +109,7 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
     public string Format()
     {
         var options = new List<string>();
+        if (IsRegex) options.Add("regex");
         if (MatchCase) options.Add("case");
         if (Invert) options.Add("invert");
         if (Bold) options.Add("bold");
@@ -66,7 +137,7 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
         if (parts.Length != 3 || !TryParseColour(parts[0], out uint? back) || !TryParseColour(parts[1], out uint? fore)) return false;
 
         string text = parts[2];
-        bool matchCase = false, invert = false, bold = false, italic = false, underline = false, strikeout = false;
+        bool matchCase = false, invert = false, bold = false, italic = false, underline = false, strikeout = false, regex = false;
         if (text.StartsWith('+'))
         {
             int end = text.IndexOfAny([' ', '\t']);
@@ -82,6 +153,7 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
                     case "italic": italic = true; break;
                     case "underline": underline = true; break;
                     case "strike": strikeout = true; break;
+                    case "regex": regex = true; break;
                     default: return false;
                 }
             }
@@ -92,8 +164,10 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
         if (text.Length >= 2 && text[0] == '"' && text[^1] == '"') text = text[1..^1];
         if (text.Length == 0) return false;
 
-        rule = new HighlightRule(text, fore, back, matchCase, invert, bold, italic, underline, strikeout);
-        return true;
+        rule = new HighlightRule(text, fore, back, matchCase, invert, bold, italic, underline, strikeout, regex);
+
+        // A broken pattern is a line that can't be read, so the title bar says so.
+        return rule.PatternError is null;
     }
 
     /// <summary>
@@ -222,9 +296,10 @@ internal sealed class HighlightRules : ConfigFile
         # Colours are RRGGBB hex (a leading # is fine), or - for the normal colour.
         # Options start with + and run together, like +case+bold:
         #   +case    match case, which is otherwise ignored
+        #   +regex   the text is a regular expression, such as took \d+ ms
         #   +invert  colour the lines that don't contain the text
         #   +bold, +italic, +underline, +strike  draw the line in that style
-        # The text is matched anywhere in the line and can contain spaces; put it in
+        # The text is found anywhere in the line and can contain spaces; put it in
         # "quotes" to keep spaces at its start or end. The first rule that matches wins.
         #
         # View > Highlighting (Ctrl+H) edits these for you. Save this file and Lostek picks

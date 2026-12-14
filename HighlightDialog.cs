@@ -28,6 +28,7 @@ internal static unsafe class HighlightDialog
     private const int ItalicId = 43;
     private const int UnderlineId = 44;
     private const int StrikeoutId = 45;
+    private const int RegexId = 46;
     private const int EditFileId = 50;
     private const int ApplyId = 51;
     private const int PreviewId = 60;
@@ -53,6 +54,9 @@ internal static unsafe class HighlightDialog
     // opens, and the narrowest the right pane can be for everything in it to fit.
     private static int _labelWidth = 86;
     private static int _leastRightWidth = 300;
+
+    // How far in Regular expression sits, beside Match case, measured as the window opens.
+    private static int _secondColumn = 140;
 
     /// <summary>
     /// The colours in the lists: black to white through seven greys, which suit quietening the
@@ -121,7 +125,8 @@ internal static unsafe class HighlightDialog
         _document = workspace.Rules.ReadDocument();
         _selected = _document.Entries.Count > 0 ? 0 : -1;
         _labelWidth = Math.Max(60, DialogFrame.Widest(Strings.HighlightTextColour, Strings.HighlightBackground, Strings.HighlightStyle) + 10);
-        _leastRightWidth = Math.Max(_labelWidth + 176 + 30, DialogFrame.Widest(Strings.MatchCase, Strings.HighlightInvertMatch, Strings.HighlightLookFor) + 24);
+        _secondColumn = DialogFrame.Widest(Strings.MatchCase, Strings.HighlightInvertMatch) + 24 + 16;
+        _leastRightWidth = Math.Max(_labelWidth + 176 + 30, Math.Max(DialogFrame.Widest(Strings.HighlightLookFor), _secondColumn + DialogFrame.Widest(Strings.HighlightRegex) + 24));
         int leastWidth = Math.Max(LeastWidth, 2 * Margin + Gap + 240 + _leastRightWidth);
         if (!Frame.Create(owner, "Lostek.Highlighting", &Proc, Strings.HighlightTitle, Math.Max(StartWidth, leastWidth), StartHeight, (leastWidth, LeastHeight))) return;
 
@@ -151,6 +156,7 @@ internal static unsafe class HighlightDialog
         Frame.Add("STATIC", Strings.HighlightLookFor, SS_LEFT, LookForLabelId, 0, 0, 0, 0);
         Frame.Add("EDIT", null, ES_AUTOHSCROLL | WS_TABSTOP, TextId, 0, 0, 0, 0, WS_EX_CLIENTEDGE);
         Frame.Add("BUTTON", Strings.MatchCase, BS_AUTOCHECKBOX | WS_TABSTOP, MatchCaseId, 0, 0, 0, 0);
+        Frame.Add("BUTTON", Strings.HighlightRegex, BS_AUTOCHECKBOX | WS_TABSTOP, RegexId, 0, 0, 0, 0);
         Frame.Add("BUTTON", Strings.HighlightInvertMatch, BS_AUTOCHECKBOX | WS_TABSTOP, InvertId, 0, 0, 0, 0);
 
         // Each colour: a list of colours drawn as swatches, and ... for any colour at all.
@@ -212,7 +218,8 @@ internal static unsafe class HighlightDialog
         Frame.Place(LookForLabelId, right, top, rightWidth, 18);
         Frame.Place(TextId, right, top + 18, rightWidth, RowHeight);
         top += 18 + RowHeight + 6;
-        Frame.Place(MatchCaseId, right, top, rightWidth, 20);
+        Frame.Place(MatchCaseId, right, top, _secondColumn, 20);
+        Frame.Place(RegexId, right + _secondColumn, top, rightWidth - _secondColumn, 20);
         Frame.Place(InvertId, right, top + 22, rightWidth, 20);
 
         top += 22 + 20 + 14;
@@ -343,10 +350,11 @@ internal static unsafe class HighlightDialog
             case TextId when code == EN_CHANGE:
                 Change(rule => rule with { Needle = GetText(Frame.Item(TextId)) });
                 break;
-            case MatchCaseId or InvertId or BoldId or ItalicId or UnderlineId or StrikeoutId when code == BN_CLICKED:
+            case MatchCaseId or RegexId or InvertId or BoldId or ItalicId or UnderlineId or StrikeoutId when code == BN_CLICKED:
                 Change(rule => rule with
                 {
                     MatchCase = Ticked(MatchCaseId),
+                    IsRegex = Ticked(RegexId),
                     Invert = Ticked(InvertId),
                     Bold = Ticked(BoldId),
                     Italic = Ticked(ItalicId),
@@ -378,7 +386,7 @@ internal static unsafe class HighlightDialog
         bool any = Chosen is not null;
         var rule = Chosen ?? default;
 
-        foreach (int id in (ReadOnlySpan<int>)[DeleteId, UpId, DownId, ForeId, ForePickId, BackId, BackPickId, TextId, MatchCaseId, InvertId, BoldId, ItalicId, UnderlineId, StrikeoutId])
+        foreach (int id in (ReadOnlySpan<int>)[DeleteId, UpId, DownId, ForeId, ForePickId, BackId, BackPickId, TextId, MatchCaseId, RegexId, InvertId, BoldId, ItalicId, UnderlineId, StrikeoutId])
         {
             EnableWindow(Frame.Item(id), any ? 1 : 0);
         }
@@ -391,6 +399,7 @@ internal static unsafe class HighlightDialog
 
         SetText(Frame.Item(TextId), rule.Needle ?? "");
         Tick(MatchCaseId, rule.MatchCase);
+        Tick(RegexId, rule.IsRegex);
         Tick(InvertId, rule.Invert);
         Tick(BoldId, rule.Bold);
         Tick(ItalicId, rule.Italic);
@@ -528,9 +537,10 @@ internal static unsafe class HighlightDialog
 
     /// <summary>
     /// Writes the rules to the file, leaving out any that were added but given nothing to look
-    /// for, and has the window draw with them.
+    /// for, and has the window draw with them. A rule whose regular expression is broken stops
+    /// it: that rule's chosen, and what's wrong is said.
     /// </summary>
-    /// <returns>False if the file couldn't be written, which it's said</returns>
+    /// <returns>False if the rules weren't written, which it's said</returns>
     private static bool Save()
     {
         bool dropped = _document.Entries.RemoveAll(entry => entry.Rule.Needle.Length == 0) > 0;
@@ -539,6 +549,17 @@ internal static unsafe class HighlightDialog
             _selected = Math.Min(_selected, _document.Entries.Count - 1);
             FillRules();
             Load();
+        }
+
+        int broken = _document.Entries.FindIndex(entry => entry.Rule.PatternError is not null);
+        if (broken >= 0)
+        {
+            _selected = broken;
+            FillRules();
+            Load();
+            Frame.Tell(string.Format(Strings.HighlightBadPattern, _document.Entries[broken].Rule.PatternError));
+            Frame.Focus(TextId);
+            return false;
         }
 
         if (_workspace.Rules.Save(_document) is { } error)
@@ -585,13 +606,14 @@ internal static unsafe class HighlightDialog
 
     /// <summary>
     /// Says what a rule looks for, for the list: its text, quoted if it has spaces at either end,
-    /// and how it's matched if not plainly.
+    /// and how it's matched if not plainly: (Aa) for matching case, and (.*) for a regular expression.
     /// </summary>
     private static string Describe(HighlightRule rule)
     {
         string text = char.IsWhiteSpace(rule.Needle[0]) || char.IsWhiteSpace(rule.Needle[^1]) ? $"\"{rule.Needle}\"" : rule.Needle;
         if (rule.Invert) text = string.Format(Strings.HighlightNot, text);
-        return rule.MatchCase ? $"{text}  (Aa)" : text;
+        if (rule.MatchCase) text += "  (Aa)";
+        return rule.IsRegex ? $"{text}  (.*)" : text;
     }
 
     /// <summary>
@@ -644,7 +666,9 @@ internal static unsafe class HighlightDialog
 
     /// <summary>
     /// Draws two sample lines with the chosen rule applied, as the log would: one with what it
-    /// looks for, and one without, so an inverted rule shows which it colours.
+    /// looks for, and one without, so an inverted rule shows which it colours. A regular
+    /// expression can't be put in a line, so the first stands for any line it matches; and if it's
+    /// broken, what's wrong with it is shown instead.
     /// </summary>
     private static void DrawPreview(DRAWITEMSTRUCT* draw)
     {
@@ -654,14 +678,23 @@ internal static unsafe class HighlightDialog
         Chrome.Outline(dc, b.left, b.top, b.right, b.bottom, 0xA0A0A0);
         if (Chosen is not { } rule || rule.Needle.Length == 0) return;
 
-        string[] lines = [string.Format(Strings.HighlightPreviewMatch, rule.Needle), Strings.HighlightPreviewOther];
         int lineHeight = _workspace.LineHeight + Frame.Scale(2);
         int y = b.top + Frame.Scale(6);
-        nint old = SelectObject(dc, _workspace.Font);
+        nint old = SelectObject(dc, Frame.Font);
         SetBkMode(dc, TRANSPARENT);
-        foreach (string line in lines)
+        if (rule.PatternError is { } error)
         {
-            bool matches = rule.Matches(line);
+            Chrome.Label(dc, error, b.left + Frame.Scale(6), y, b.right - Frame.Scale(4), y + lineHeight, 0x0000C0);
+            SelectObject(dc, old);
+            return;
+        }
+
+        string[] lines = [rule.IsRegex ? Strings.HighlightPreviewRegexMatch : string.Format(Strings.HighlightPreviewMatch, rule.Needle), Strings.HighlightPreviewOther];
+        SelectObject(dc, _workspace.Font);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            bool matches = rule.IsRegex ? (i == 0) != rule.Invert : rule.Matches(line);
             if (matches) Chrome.Fill(dc, b.left + 1, y, b.right - 1, y + lineHeight, rule.Back ?? 0xFFFFFF);
             SelectObject(dc, matches ? _workspace.FontFor(rule.Style) : _workspace.Font);
             Chrome.Label(dc, line, b.left + Frame.Scale(6), y, b.right - Frame.Scale(4), y + lineHeight, matches ? rule.Fore ?? 0x000000 : 0x000000);

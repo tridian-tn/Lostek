@@ -34,12 +34,22 @@ internal abstract class Matcher
         }
         catch (RegexParseException e)
         {
-            // A translation can name each error as Regex<error>, such as RegexUnterminatedBracket;
-            // otherwise its name is split into words, which is English.
-            string what = Strings.ResourceManager.GetString("Regex" + e.Error, Strings.Culture) ?? Words(e.Error.ToString());
-            error = string.Format(Strings.RegexErrorAt, what, e.Offset);
+            error = Describe(e);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Says what's wrong with a regex, and where, in words.
+    /// </summary>
+    /// <param name="e">Why the regex couldn't be made</param>
+    /// <returns>The error, such as "Unterminated bracket at character 5"</returns>
+    public static string Describe(RegexParseException e)
+    {
+        // A translation can name each error as Regex<error>, such as RegexUnterminatedBracket;
+        // otherwise its name is split into words, which is English.
+        string what = Strings.ResourceManager.GetString("Regex" + e.Error, Strings.Culture) ?? Words(e.Error.ToString());
+        return string.Format(Strings.RegexErrorAt, what, e.Offset);
     }
 
     /// <summary>

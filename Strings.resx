@@ -659,6 +659,14 @@ Open the release page?</value>
     <value>Invert match</value>
     <comment>Colour the lines that don't contain the text</comment>
   </data>
+  <data name="HighlightRegex" xml:space="preserve">
+    <value>Regular expression</value>
+    <comment>A tick box: what the rule looks for is a regular expression, not plain text</comment>
+  </data>
+  <data name="HighlightBadPattern" xml:space="preserve">
+    <value>The chosen rule's regular expression can't be used: {0}.</value>
+    <comment>Shown on OK or Apply. {0} is what's wrong, such as "Unterminated bracket at character 5"</comment>
+  </data>
   <data name="HighlightTextColour" xml:space="preserve">
     <value>Text:</value>
     <comment>Before the list of text colours</comment>
@@ -719,6 +727,10 @@ Open the release page?</value>
   <data name="HighlightPreviewMatch" xml:space="preserve">
     <value>09:41:07  {0} in request 4127</value>
     <comment>A made-up log line for the preview. {0} is what the rule looks for</comment>
+  </data>
+  <data name="HighlightPreviewRegexMatch" xml:space="preserve">
+    <value>09:41:07  a line the pattern matches</value>
+    <comment>A made-up log line for the preview of a regular expression rule, standing for any line it matches</comment>
   </data>
   <data name="HighlightPreviewOther" xml:space="preserve">
     <value>09:41:08  request 4128 done</value>
