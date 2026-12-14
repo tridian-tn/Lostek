@@ -26,6 +26,11 @@ tabs = top
 # with files to open skips this, and leaves the saved tabs as they were.
 restore-session = on
 
+# Whether starting Lostek again, as by opening a file with it from Explorer, puts
+# the file in a tab of the window that's already open, rather than another window
+# (on or off).
+single-instance = on
+
 # Whether to show the toolbar (on or off).
 toolbar = on
 

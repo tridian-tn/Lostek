@@ -61,6 +61,10 @@ internal static unsafe class Native
     public const uint WM_COMMAND = 0x0111;
     public const uint WM_INITMENUPOPUP = 0x0117;
     public const uint WM_APP = 0x8000;
+    public const uint WM_COPYDATA = 0x004A;
+    public const uint SMTO_BLOCK = 0x1, SMTO_ABORTIFHUNG = 0x2;
+    public const int ERROR_ALREADY_EXISTS = 183, SW_RESTORE = 9;
+    public const uint WAIT_OBJECT_0 = 0x0, WAIT_ABANDONED = 0x80;
 
     // Menus
     public const uint MF_STRING = 0x0, MF_UNCHECKED = 0x0, MF_CHECKED = 0x8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800;
@@ -189,6 +193,14 @@ internal static unsafe class Native
         public POINT ptMaxPosition;
         public POINT ptMinTrackSize;
         public POINT ptMaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct COPYDATASTRUCT
+    {
+        public nuint dwData;
+        public uint cbData;
+        public void* lpData;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -463,6 +475,17 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern nint GetDlgItem(nint dialog, int id);
     [DllImport("user32", ExactSpelling = true)] public static extern nint GetSysColorBrush(int index);
     [DllImport("user32", ExactSpelling = true)] public static extern int SetForegroundWindow(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern int AllowSetForegroundWindow(uint processId);
+    [DllImport("user32", ExactSpelling = true)] public static extern uint GetWindowThreadProcessId(nint hwnd, uint* processId);
+    [DllImport("user32", ExactSpelling = true)] public static extern uint RegisterWindowMessageW(char* name);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint FindWindowExW(nint parent, nint after, char* className, char* title);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint SendMessageTimeoutW(nint hwnd, uint msg, nint wParam, nint lParam, uint flags, uint timeout, nint* result);
+    [DllImport("user32", ExactSpelling = true)] public static extern int IsWindowEnabled(nint hwnd);
+    [DllImport("user32", ExactSpelling = true)] public static extern nint GetLastActivePopup(nint hwnd);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern nint CreateMutexW(void* attributes, int initialOwner, char* name);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern uint WaitForSingleObject(nint handle, uint milliseconds);
+    [DllImport("kernel32", ExactSpelling = true)] public static extern int CloseHandle(nint handle);
+    [DllImport("shell32", ExactSpelling = true)] public static extern int IsUserAnAdmin();
     [DllImport("user32", ExactSpelling = true)] public static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32", ExactSpelling = true)] public static extern nint MonitorFromRect(RECT* rect, uint flags);
     [DllImport("shcore", ExactSpelling = true)] public static extern int GetDpiForMonitor(nint monitor, uint type, uint* dpiX, uint* dpiY);

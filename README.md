@@ -19,9 +19,11 @@ Neither needs .NET installed.
 
 `Lostek.exe <file> [<file> ...]`, drag files onto the window, or press Ctrl+O. Each file opens in a tab of its own; opening one that's already open just switches to it.
 
+There's one Lostek window: opening a log with Lostek from Explorer, or starting it again with files, adds them as tabs to the window that's already open, and brings it to the front. Opening several from Explorer at once puts them all in the one window. A portable copy, which has its own settings, keeps to a window of its own, and so does Lostek run as administrator. Turn `single-instance` off, or untick it in Settings, for a new window each time.
+
 - Every tab keeps watching its file. A background tab whose file changes gets an orange dot until you look at it, and one whose file has gone (deleted, or mid-rotation) says "(missing)"
 - Ctrl+Tab and Ctrl+Shift+Tab (or Ctrl+PgDn and Ctrl+PgUp) move between tabs; Ctrl+W, middle-click or the × closes one
-- The tabs you have open are saved as you go, and reopened next time. Starting Lostek with files to open is a one-off: it opens just those, and leaves the saved tabs alone
+- The tabs you have open are saved as you go, and reopened next time. Starting Lostek with files to open, when it isn't already open, is a one-off: it opens just those, and leaves the saved tabs alone
 - **File → Save session as** saves the open tabs as a named session, and **File → Open session** lists them to switch back to. They're text files in a `sessions` folder beside the settings; rename or delete them in the Save or Open dialog, or in Explorer
 - Up/Down, PgUp/PgDn, mouse wheel, Home/End
 - With wrapping off, long lines run off the right of the window, and a scroll bar along the bottom scrolls across to them; so do Left/Right, Shift and the mouse wheel, a tilting wheel, and swiping sideways on a touchpad. Lostek never reads the whole file, so the scroll bar goes as far as the widest line it's shown so far. Find scrolls across to a match that's out of sight
@@ -61,11 +63,12 @@ text-offset = 0
 tab-width = 4
 tabs = top
 restore-session = on
+single-instance = on
 toolbar = on
 language = auto
 ```
 
-`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other files. `toolbar` is `on` or `off`. `language` is `auto`, which follows Windows' language and regional settings, or one Lostek has text for: `en-GB` or `en-US`. It takes effect when Lostek next starts.
+`font-size` is in points (6 to 72, decimals allowed). `line-spacing` adds pixels between lines and can be negative, to fit more on screen. `text-offset` moves the text down within its line, to centre it again after changing the spacing. `tab-width` is in columns. `tabs` is `top`, `bottom`, `left` or `right`: along the top or bottom, tabs that don't fit in one row flow onto another; down either side, they make a column. `restore-session` is `on` or `off`; the tabs are kept in `session.txt`, beside the other files. `single-instance` is `on` or `off`: whether starting Lostek again puts its files in the window that's already open. `toolbar` is `on` or `off`. `language` is `auto`, which follows Windows' language and regional settings, or one Lostek has text for: `en-GB` or `en-US`. It takes effect when Lostek next starts.
 
 ### Translations
 

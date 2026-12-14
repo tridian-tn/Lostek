@@ -14,7 +14,8 @@ namespace Lostek;
 /// <param name="RestoreSession">Whether to reopen the last tabs at start, and keep them saved as they change</param>
 /// <param name="Toolbar">Whether the toolbar's shown</param>
 /// <param name="Language">The language for Lostek's text: auto for Windows', or a language's name, such as en-US</param>
-internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, TabPosition Tabs, bool RestoreSession, bool Toolbar, string Language = "auto")
+/// <param name="SingleInstance">Whether starting Lostek again hands its files to the window that's already open</param>
+internal sealed record SettingsValues(string Font, double FontSize, int LineSpacing, int TextOffset, int TabWidth, TabPosition Tabs, bool RestoreSession, bool Toolbar, string Language = "auto", bool SingleInstance = true)
 {
     public static readonly SettingsValues Defaults = new("Consolas", 10, 0, 0, 4, TabPosition.Top, true, true);
 }
@@ -56,6 +57,11 @@ internal sealed class Settings : ConfigFile
         # Whether to reopen the tabs that were open last time (on or off). Starting Lostek
         # with files to open skips this, and leaves the saved tabs as they were.
         restore-session = on
+
+        # Whether starting Lostek again, as by opening a file with it from Explorer, puts
+        # the file in a tab of the window that's already open, rather than another window
+        # (on or off).
+        single-instance = on
 
         # Whether to show the toolbar (on or off).
         toolbar = on
@@ -233,6 +239,7 @@ internal sealed class Settings : ConfigFile
         Add("tab-width", Whole(from.TabWidth), Whole(to.TabWidth));
         Add("tabs", from.Tabs.ToString().ToLowerInvariant(), to.Tabs.ToString().ToLowerInvariant());
         Add("restore-session", Switch(from.RestoreSession), Switch(to.RestoreSession));
+        Add("single-instance", Switch(from.SingleInstance), Switch(to.SingleInstance));
         Add("toolbar", Switch(from.Toolbar), Switch(to.Toolbar));
         Add("language", from.Language, to.Language);
         return changes;
@@ -295,6 +302,7 @@ internal sealed class Settings : ConfigFile
         "wrap" when TrySwitch(value, out _) => values,
         "tabs" when TryPosition(value, out var position) => values with { Tabs = position },
         "restore-session" when TrySwitch(value, out bool restore) => values with { RestoreSession = restore },
+        "single-instance" when TrySwitch(value, out bool single) => values with { SingleInstance = single },
         "toolbar" when TrySwitch(value, out bool toolbar) => values with { Toolbar = toolbar },
         "language" when IsLanguage(value) => values with { Language = value },
         _ => null,

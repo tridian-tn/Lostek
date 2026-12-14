@@ -213,4 +213,22 @@ public sealed class SettingsWriteTests : IDisposable
         Assert.Null(settings.Describe());
         Assert.StartsWith("# Lostek settings", File.ReadAllText(path));
     }
+
+    [Theory]
+    [InlineData("single-instance = off\n", false)]
+    [InlineData("single-instance = on\n", true)]
+    [InlineData("", true)]
+    public void SingleInstance_IsReadAndOnByDefault(string text, bool expected)
+    {
+        Assert.Equal(expected, Settings.Parse(text, out int bad).SingleInstance);
+        Assert.Equal(0, bad);
+    }
+
+    [Fact]
+    public void Changes_WritesSingleInstance()
+    {
+        var changes = Settings.Changes(SettingsValues.Defaults, SettingsValues.Defaults with { SingleInstance = false });
+
+        Assert.Equal([("single-instance", "off")], changes);
+    }
 }

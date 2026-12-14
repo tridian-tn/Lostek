@@ -109,6 +109,9 @@ internal static unsafe class MainWindow
     /// <returns>The exit code</returns>
     public static int Run(string[] args)
     {
+        // Another Lostek on the same settings takes the files and comes to the front instead.
+        if (Workspace.Settings.Values.SingleInstance && SingleInstance.HandOff(args, ConfigFile.Folder)) return 0;
+
         // Before anything's drawn or any menu made, so it's all in the one language.
         Language.Use(Language.Choose(Workspace.Settings.Values.Language, Language.FromWindows()));
         nint instance = GetModuleHandleW(null);
@@ -169,6 +172,9 @@ internal static unsafe class MainWindow
         FilterPane.SetDpi(Workspace.Dpi);
         AppMenu.Add(_frame);
 
+        // Ready before its own files open, so a later Lostek isn't left waiting while an error about
+        // one of them is up; what it hands over waits until the window's shown.
+        SingleInstance.Ready();
         _startedWithFiles = args.Length > 0;
         if (_startedWithFiles) Open(args);
         else if (Workspace.Settings.Values.RestoreSession) Restore();
@@ -583,6 +589,10 @@ internal static unsafe class MainWindow
     [UnmanagedCallersOnly]
     private static nint FrameProc(nint hwnd, uint msg, nint wParam, nint lParam)
     {
+        // Another Lostek asking which settings this one's on, to hand it files; registered at
+        // run time, so it can't be a case.
+        if (msg == SingleInstance.FolderMessage && msg != 0) return (nint)SingleInstance.Answer;
+
         switch (msg)
         {
             case WM_SIZE:
@@ -677,6 +687,12 @@ internal static unsafe class MainWindow
             case WM_INITMENUPOPUP:
                 AppMenu.OnInitMenuPopup(wParam);
                 return 0;
+            case WM_COPYDATA when SingleInstance.Receive(hwnd, lParam):
+                return 1;
+            case SingleInstance.WM_OPEN_HANDED:
+                ShowHanded(hwnd);
+                OpenHanded(hwnd);
+                return 0;
             case AppMenu.WM_UPDATE_CHECKED:
                 AppMenu.OnUpdateChecked(hwnd);
                 return 0;
@@ -687,6 +703,37 @@ internal static unsafe class MainWindow
         }
 
         return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    /// <summary>
+    /// Brings the window to the front for another Lostek that's just handed it files, back from
+    /// being minimised if it was, with any dialog that's up in front of it. With no files, as when
+    /// Lostek was just started again, that's all it does.
+    /// </summary>
+    /// <param name="hwnd">The main window</param>
+    private static void ShowHanded(nint hwnd)
+    {
+        if (!_shown) return;
+        if (IsIconic(hwnd) != 0) ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(GetLastActivePopup(hwnd));
+    }
+
+    /// <summary>
+    /// Opens the files other Lostek windows handed over, switching to the last. They're left
+    /// waiting, for the poll timer to try again, until the window's shown and while a dialog's up,
+    /// rather than opened underneath it.
+    /// </summary>
+    /// <param name="hwnd">The main window</param>
+    private static void OpenHanded(nint hwnd)
+    {
+        if (!_shown || !SingleInstance.HasHanded || IsWindowEnabled(hwnd) == 0) return;
+
+        // Not minimised, or an error about a file that can't be opened would be hidden with it.
+        if (IsIconic(hwnd) != 0) ShowWindow(hwnd, SW_RESTORE);
+        while (SingleInstance.NextHanded() is { } paths)
+        {
+            if (paths.Length > 0) Open(paths);
+        }
     }
 
     /// <summary>
@@ -1224,6 +1271,7 @@ internal static unsafe class MainWindow
 
         if (relabelled) Layout();
         FilterPane.Wake();
+        OpenHanded(_frame);
     }
 
     /// <summary>
@@ -1259,8 +1307,9 @@ internal static unsafe class MainWindow
         UpdateTitle();
         InvalidateRect(_view, null, 0);
 
-        // In case restoring the session has just been turned on.
+        // In case restoring the session, or keeping to one window, has just been turned on.
         SaveSession();
+        if (Workspace.Settings.Values.SingleInstance) SingleInstance.Claim(ConfigFile.Folder);
     }
 
     /// <summary>

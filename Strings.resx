@@ -637,6 +637,9 @@ Open the release page?</value>
   <data name="SettingsReopenTabs" xml:space="preserve">
     <value>Reopen the tabs that were open last time</value>
   </data>
+  <data name="SettingsSingleInstance" xml:space="preserve">
+    <value>Open files in the window that's already open, rather than another</value>
+  </data>
   <data name="SettingsFontSize" xml:space="preserve">
     <value>{0}, {1} pt</value>
     <comment>The font chosen. {0} is its name, and {1} its size in points</comment>

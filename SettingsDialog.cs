@@ -23,6 +23,7 @@ internal static unsafe class SettingsDialog
     private const int TabsId = 30;
     private const int ToolbarId = 41;
     private const int RestoreId = 42;
+    private const int SingleInstanceId = 43;
     private const int LanguageId = 35;
     private const int EditFileId = 50;
     private const int ApplyId = 51;
@@ -70,7 +71,7 @@ internal static unsafe class SettingsDialog
         Frame.Run();
     }
 
-    private const int ButtonsTop = Margin + 9 * (RowHeight + RowGap) + 12;
+    private const int ButtonsTop = Margin + 10 * (RowHeight + RowGap) + 12;
 
     /// <summary>
     /// Works out the label column from the widest label, and the window's width from what has to
@@ -81,7 +82,7 @@ internal static unsafe class SettingsDialog
         _labelWidth = Math.Max(80, DialogFrame.Widest(Strings.SettingsFont, Strings.SettingsLineSpacing, Strings.SettingsTextOffset, Strings.SettingsTabWidth, Strings.SettingsTabs, Strings.SettingsLanguage) + 4);
         int notes = FieldLeft + BoxWidth + 8 + DialogFrame.Widest(Strings.SettingsLineSpacingNote, Strings.SettingsTextOffsetNote, Strings.SettingsTabWidthNote) + 8 + Margin;
         int languageNote = FieldLeft + DialogFrame.Widest(Strings.SettingsLanguageNote) + 8 + Margin;
-        int ticks = 2 * Margin + DialogFrame.Widest(Strings.SettingsShowToolbar, Strings.SettingsReopenTabs) + 24;
+        int ticks = 2 * Margin + DialogFrame.Widest(Strings.SettingsShowToolbar, Strings.SettingsReopenTabs, Strings.SettingsSingleInstance) + 24;
         int buttons = 2 * Margin + 4 * ButtonWidth + 3 * 6 + 24;
         _clientWidth = new[] { 400, notes, languageNote, ticks, buttons }.Max();
     }
@@ -139,6 +140,8 @@ internal static unsafe class SettingsDialog
         Check(Strings.SettingsShowToolbar, ToolbarId, row, values.Toolbar);
         row += RowHeight + RowGap;
         Check(Strings.SettingsReopenTabs, RestoreId, row, values.RestoreSession);
+        row += RowHeight + RowGap;
+        Check(Strings.SettingsSingleInstance, SingleInstanceId, row, values.SingleInstance);
 
         int top = ButtonsTop;
         Frame.Add("BUTTON", Strings.ButtonEditFile, BS_PUSHBUTTON | WS_TABSTOP, EditFileId, Margin, top, ButtonWidth, RowHeight);
@@ -279,6 +282,7 @@ internal static unsafe class SettingsDialog
             Language = language > 0 && language <= Language.Available.Length ? Language.Available[language - 1].Name : "auto",
             Toolbar = Ticked(ToolbarId),
             RestoreSession = Ticked(RestoreId),
+            SingleInstance = Ticked(SingleInstanceId),
         };
 
         var changes = Settings.Changes(current, wanted);
