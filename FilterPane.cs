@@ -415,6 +415,9 @@ internal static unsafe class FilterPane
             case VK_HOME: Choose(0, shift); return true;
             case VK_END: Choose(_state.Rows - 1, shift); return true;
             case VK_ESCAPE: _focusView(); return true;
+
+            // Swallowed: passed on, they'd scroll the log sideways while the pane has the keys.
+            case VK_LEFT or VK_RIGHT: return true;
             default: return _otherKeys(key);
         }
     }

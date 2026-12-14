@@ -10,7 +10,7 @@ internal static unsafe class Native
 {
     // Window styles and creation
     public const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
-    public const uint WS_VSCROLL = 0x00200000;
+    public const uint WS_VSCROLL = 0x00200000, WS_HSCROLL = 0x00100000;
     public const uint WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000;
     public const uint WS_EX_ACCEPTFILES = 0x00000010;
     public const int CW_USEDEFAULT = unchecked((int)0x80000000);
@@ -44,8 +44,10 @@ internal static unsafe class Native
     public const uint WM_ERASEBKGND = 0x0014;
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_TIMER = 0x0113;
+    public const uint WM_HSCROLL = 0x0114;
     public const uint WM_VSCROLL = 0x0115;
     public const uint WM_MOUSEWHEEL = 0x020A;
+    public const uint WM_MOUSEHWHEEL = 0x020E;
     public const uint WM_DROPFILES = 0x0233;
     public const uint WM_DPICHANGED = 0x02E0;
     public const uint WM_CLOSE = 0x0010;
@@ -61,15 +63,16 @@ internal static unsafe class Native
     public const int IDI_APPLICATION = 32512;
 
     // Scroll bar
-    public const int SB_VERT = 1;
+    public const int SB_HORZ = 0, SB_VERT = 1;
     public const int SB_LINEUP = 0, SB_LINEDOWN = 1, SB_PAGEUP = 2, SB_PAGEDOWN = 3;
+    public const int SB_LINELEFT = 0, SB_LINERIGHT = 1, SB_PAGELEFT = 2, SB_PAGERIGHT = 3, SB_LEFT = 6, SB_RIGHT = 7;
     public const int SB_THUMBPOSITION = 4, SB_THUMBTRACK = 5, SB_TOP = 6, SB_BOTTOM = 7, SB_ENDSCROLL = 8;
     public const uint SIF_RANGE = 0x1, SIF_PAGE = 0x2, SIF_POS = 0x4, SIF_DISABLENOSCROLL = 0x8, SIF_TRACKPOS = 0x10;
 
     // Keys
     public const int VK_CONTROL = 0x11;
     public const int VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_END = 0x23, VK_HOME = 0x24;
-    public const int VK_UP = 0x26, VK_DOWN = 0x28;
+    public const int VK_LEFT = 0x25, VK_UP = 0x26, VK_RIGHT = 0x27, VK_DOWN = 0x28;
     public const int VK_TAB = 0x09, VK_SHIFT = 0x10;
     public const int VK_ESCAPE = 0x1B;
     public const int VK_RETURN = 0x0D, VK_F3 = 0x72;
@@ -354,6 +357,7 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern int GetClientRect(nint hwnd, RECT* rect);
     [DllImport("user32", ExactSpelling = true)] public static extern int SetScrollInfo(nint hwnd, int bar, SCROLLINFO* si, int redraw);
     [DllImport("user32", ExactSpelling = true)] public static extern int GetScrollInfo(nint hwnd, int bar, SCROLLINFO* si);
+    [DllImport("user32", ExactSpelling = true)] public static extern int ShowScrollBar(nint hwnd, int bar, int show);
     [DllImport("user32", ExactSpelling = true)] public static extern nuint SetTimer(nint hwnd, nuint id, uint elapse, nint timerFunc);
     [DllImport("user32", ExactSpelling = true)] public static extern nint LoadCursorW(nint instance, char* name);
     [DllImport("user32", ExactSpelling = true)] public static extern int SetWindowTextW(nint hwnd, char* text);

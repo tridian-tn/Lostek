@@ -40,6 +40,10 @@ internal static unsafe class MainWindow
     private static int _dragX;
     private static int _dragY;
 
+    // What line widths were last measured with, so a settings change that alters none of it
+    // leaves the tabs' sideways scrolling alone.
+    private static (string Font, double Size, int TabWidth, uint Dpi) _measuredWith;
+
     /// <summary>
     /// Whether this run was started with files to open. If so, it's a one-off: the saved session
     /// isn't reopened, and isn't overwritten by these tabs either.
@@ -137,13 +141,16 @@ internal static unsafe class MainWindow
                 CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, instance, null);
             if (_frame == 0) return 1;
 
-            _view = CreateWindowExW(WS_EX_ACCEPTFILES, viewClass, null, WS_CHILD | WS_VISIBLE | WS_VSCROLL,
+            _view = CreateWindowExW(WS_EX_ACCEPTFILES, viewClass, null, WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL,
                 0, 0, 0, 0, _frame, 0, instance, null);
             if (_view == 0) return 1;
         }
 
+        ShowSideScrollBar();
+
         Workspace.Dpi = GetDpiForWindow(_frame);
         Workspace.CreateFont();
+        _measuredWith = LineWidths();
         Strip.SetDpi(Workspace.Dpi);
         Bar.SetDpi(Workspace.Dpi);
         FindBar.Create(_frame, instance, Workspace, () => Active, Layout, () => SetFocus(_view));
@@ -323,7 +330,22 @@ internal static unsafe class MainWindow
     public static void ToggleWrap()
     {
         Workspace.State.SetWrap(!Wrapping);
+        ShowSideScrollBar();
         SettingsChanged();
+    }
+
+    /// <summary>
+    /// Shows the view's sideways scroll bar with wrapping off, and hides it with wrapping on, when
+    /// there's never anything to the side. It stays while wrapping's off, greyed out when every
+    /// line fits, so the rows don't change shape as wider lines come and go.
+    /// </summary>
+    private static void ShowSideScrollBar()
+    {
+        ShowScrollBar(_view, SB_HORZ, Wrapping ? 0 : 1);
+        if (Wrapping) return;
+
+        var none = new SCROLLINFO { cbSize = (uint)sizeof(SCROLLINFO), fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL };
+        SetScrollInfo(_view, SB_HORZ, &none, 1);
     }
 
     /// <summary>
@@ -686,8 +708,19 @@ internal static unsafe class MainWindow
             case WM_VSCROLL:
                 Active?.OnScrollBar(LoWord(wParam));
                 return 0;
+            case WM_HSCROLL:
+                Active?.OnSideScrollBar(LoWord(wParam));
+                return 0;
+            case WM_MOUSEWHEEL when (wParam & MK_SHIFT) != 0 && !Wrapping:
+                // Shift and the wheel scroll sideways, as in a browser: down goes right. With
+                // wrapping on there's nothing to the side, so they scroll up and down as before.
+                Active?.OnSideWheel(-(short)HiWord(wParam));
+                return 0;
             case WM_MOUSEWHEEL:
                 Active?.OnWheel((short)HiWord(wParam));
+                return 0;
+            case WM_MOUSEHWHEEL:
+                Active?.OnSideWheel((short)HiWord(wParam));
                 return 0;
             case WM_KEYDOWN:
                 if (OnKey((int)wParam)) return 0;
@@ -707,8 +740,8 @@ internal static unsafe class MainWindow
     }
 
     /// <summary>
-    /// Follows the mouse while a selection's dragged. Past the top or bottom of the view, a timer
-    /// keeps scrolling the text along until the mouse comes back or lets go.
+    /// Follows the mouse while a selection's dragged. Past the edge of the view, a timer keeps
+    /// scrolling the text along until the mouse comes back or lets go.
     /// </summary>
     private static void Drag(nint hwnd, int x, int y)
     {
@@ -716,7 +749,7 @@ internal static unsafe class MainWindow
         _dragY = y;
         Active?.ExtendSelection(x, Math.Clamp(y, 0, Math.Max(0, Workspace.Height - 1)));
 
-        bool outside = y < 0 || y >= Workspace.Height;
+        bool outside = y < 0 || y >= Workspace.Height || (!Wrapping && (x < 0 || x >= Workspace.Width));
         if (outside) SetTimer(hwnd, DragTimerId, DragMilliseconds, 0);
         else KillTimer(hwnd, DragTimerId);
     }
@@ -728,10 +761,9 @@ internal static unsafe class MainWindow
     {
         if (Active is not { } tab) return;
 
-        int lineHeight = Workspace.LineHeight;
-        int past = _dragY < 0 ? -_dragY : _dragY - Workspace.Height + 1;
-        int rows = Math.Min(10, 1 + past / Math.Max(1, lineHeight));
-        tab.DragScroll(_dragY < 0 ? -rows : rows);
+        int rows = SideScroll.DragSteps(_dragY, Workspace.Height, Workspace.LineHeight);
+        int pixels = Wrapping ? 0 : SideScroll.DragSteps(_dragX, Workspace.Width, Workspace.AverageCharWidth) * Workspace.AverageCharWidth;
+        tab.DragScroll(rows, pixels);
         tab.ExtendSelection(_dragX, Math.Clamp(_dragY, 0, Math.Max(0, Workspace.Height - 1)));
     }
 
@@ -1011,6 +1043,7 @@ internal static unsafe class MainWindow
         FilterPane.TabChanged();
         var none = new SCROLLINFO { cbSize = (uint)sizeof(SCROLLINFO), fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL };
         SetScrollInfo(_view, SB_VERT, &none, 1);
+        ShowSideScrollBar();
         Layout();
         UpdateTitle();
         InvalidateRect(_view, null, 0);
@@ -1046,6 +1079,15 @@ internal static unsafe class MainWindow
     }
 
     /// <summary>
+    /// Gets what sets how wide a line's drawn: the font, its size, the tab width and the DPI.
+    /// </summary>
+    private static (string Font, double Size, int TabWidth, uint Dpi) LineWidths()
+    {
+        var values = Workspace.Settings.Values;
+        return (values.Font, values.FontSize, values.TabWidth, Workspace.Dpi);
+    }
+
+    /// <summary>
     /// Takes in new settings: a new font, rows of a new shape in every tab, and perhaps the tabs on
     /// another side.
     /// </summary>
@@ -1053,7 +1095,18 @@ internal static unsafe class MainWindow
     {
         Workspace.CreateFont();
         Layout();
-        foreach (var tab in Tabs) tab.Relayout();
+
+        // Only a change to how wide the text is drawn means measuring lines again: doing it for
+        // any setting would lose how far the tabs are scrolled sideways.
+        var widths = LineWidths();
+        bool remeasure = widths != _measuredWith;
+        _measuredWith = widths;
+        foreach (var tab in Tabs)
+        {
+            if (remeasure) tab.Remeasure();
+            else tab.Relayout();
+        }
+
         FilterPane.Redraw();
         UpdateTitle();
         InvalidateRect(_view, null, 0);

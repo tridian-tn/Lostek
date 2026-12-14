@@ -399,7 +399,7 @@ internal static unsafe class FindBar
         }
 
         tab.Select(hit.Start, hit.End);
-        tab.Reveal(hit.Start);
+        tab.Reveal(hit.Start, hit.End);
         _origin = hit.Start;
         SetStatus(hit.Wrapped ? (_searchForward ? Strings.FindWentRoundToTop : Strings.FindWentRoundToBottom) : "", false);
     }

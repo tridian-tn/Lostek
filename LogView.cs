@@ -21,6 +21,12 @@ internal sealed unsafe class LogView : IDisposable
     private const int ScrollRange = 1 << 20;
     private const int Margin = 4;
     private const int WheelDeltaPerLine = 40;
+    private const int WheelDelta = 120;
+
+    // How far one step sideways goes (an arrow key, or the scroll bar's arrow), and one notch of
+    // a sideways wheel, in average characters.
+    private const int ColumnsPerStep = 4;
+    private const int ColumnsPerNotch = 3;
     private const uint DefaultFore = 0x000000;
     private const uint DefaultBack = 0xFFFFFF;
     private const uint SelectedFore = 0xFFFFFF;
@@ -34,6 +40,7 @@ internal sealed unsafe class LogView : IDisposable
     private readonly Action<LogView> _changed;
 
     private int _wheel;
+    private int _sideWheel;
     private bool _thumbTracking;
     private long _top;
     private int _topRow;
@@ -44,6 +51,13 @@ internal sealed unsafe class LogView : IDisposable
     // yet, it describes somewhere else.
     private long _measuredTop = -1;
     private uint _scrollPage;
+
+    // How far the text's scrolled sideways, in pixels, with wrapping off; and the widest line
+    // drawn since the font or tab width last changed, which sets how far it can go. The whole
+    // file's never measured, so the scroll bar's range grows as wider lines come on screen.
+    private int _left;
+    private int _widest;
+    private int _scrollWidth;
 
     // The selection runs from the anchor, where it started, to the caret, where it's been dragged
     // to. No anchor means nothing's selected.
@@ -104,6 +118,9 @@ internal sealed unsafe class LogView : IDisposable
     {
         _file.ChooseEncoding(encoding);
         _anchor = null;
+
+        // Lines read in the wrong encoding can be far wider than they really are.
+        _widest = 0;
         _measuredTop = -1;
         Position = _follow ? TailPosition() : (_file.LineStartAt(_top), 0);
         Changed();
@@ -112,6 +129,25 @@ internal sealed unsafe class LogView : IDisposable
     private bool Wrap => _workspace.State.Wrap;
 
     private int VisibleRows => _workspace.VisibleRows;
+
+    /// <summary>
+    /// Gets how far the text's scrolled sideways: always 0 with wrapping on.
+    /// </summary>
+    private int Left => Wrap ? 0 : _left;
+
+    /// <summary>
+    /// Gets where a row's text starts, which is left of the window when it's scrolled sideways.
+    /// </summary>
+    private int TextLeft => Margin - Left;
+
+    /// <summary>
+    /// Gets the width of the widest line drawn so far, margins and all.
+    /// </summary>
+    private int ContentWidth => _widest + 2 * Margin;
+
+    private int MaxLeft => Math.Max(0, ContentWidth - _workspace.Width);
+
+    private int SideStep => ColumnsPerStep * _workspace.AverageCharWidth;
 
     /// <summary>
     /// Gets or sets where the view is: the top line's start, and how many of its rows are above the
@@ -177,6 +213,16 @@ internal sealed unsafe class LogView : IDisposable
     }
 
     /// <summary>
+    /// As <see cref="Relayout"/>, after a change that makes lines a different width (a new font
+    /// or tab width): the widest line is measured again as lines are drawn.
+    /// </summary>
+    public void Remeasure()
+    {
+        _widest = 0;
+        Relayout();
+    }
+
+    /// <summary>
     /// Handles a key press.
     /// </summary>
     /// <param name="key">The virtual key code</param>
@@ -191,6 +237,8 @@ internal sealed unsafe class LogView : IDisposable
             case VK_NEXT: ScrollBy(Math.Max(1, VisibleRows - 1)); return true;
             case VK_HOME: GoTop(); return true;
             case VK_END: GoTail(); return true;
+            case VK_LEFT: ScrollSideways(-SideStep); return true;
+            case VK_RIGHT: ScrollSideways(SideStep); return true;
             default: return false;
         }
     }
@@ -202,6 +250,41 @@ internal sealed unsafe class LogView : IDisposable
         int lines = _wheel / WheelDeltaPerLine;
         _wheel -= lines * WheelDeltaPerLine;
         if (lines != 0) ScrollBy(-lines);
+    }
+
+    /// <summary>
+    /// Scrolls sideways for a tilted wheel or a sideways swipe, or Shift and the wheel.
+    /// </summary>
+    /// <param name="delta">The wheel's movement, positive for right</param>
+    public void OnSideWheel(int delta)
+    {
+        if (Wrap) return;
+
+        // Kept in pixels times a notch, so a touchpad's small deltas scroll smoothly.
+        _sideWheel += delta * ColumnsPerNotch * _workspace.AverageCharWidth;
+        int pixels = _sideWheel / WheelDelta;
+        _sideWheel -= pixels * WheelDelta;
+        ScrollSideways(pixels);
+    }
+
+    public void OnSideScrollBar(int code)
+    {
+        int page = Math.Max(SideStep, _workspace.Width - 2 * Margin - SideStep);
+        switch (code)
+        {
+            case SB_LINELEFT: ScrollSideways(-SideStep); break;
+            case SB_LINERIGHT: ScrollSideways(SideStep); break;
+            case SB_PAGELEFT: ScrollSideways(-page); break;
+            case SB_PAGERIGHT: ScrollSideways(page); break;
+            case SB_LEFT: ScrollAcross(0); break;
+            case SB_RIGHT: ScrollAcross(MaxLeft); break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION:
+                var si = new SCROLLINFO { cbSize = (uint)sizeof(SCROLLINFO), fMask = SIF_TRACKPOS };
+                GetScrollInfo(_hwnd, SB_HORZ, &si);
+                ScrollAcross(si.nTrackPos);
+                break;
+        }
     }
 
     public void OnScrollBar(int code)
@@ -269,6 +352,7 @@ internal sealed unsafe class LogView : IDisposable
 
         var data = _workspace.View.AsSpan(0, read);
         int unit = _file.UnitSize;
+        int left = TextLeft;
         int y = 0;
         int position = 0;
         int skipRows = _topRow;
@@ -277,7 +361,8 @@ internal sealed unsafe class LogView : IDisposable
             int newline = _file.IndexOfNewline(data[position..]);
             int end = newline < 0 ? read : position + newline;
 
-            y = DrawLine(dc, y, data[position..end], skipRows, _top + position, Wrap, _workspace.Matcher, showSelection: true);
+            y = DrawLine(dc, y, left, data[position..end], skipRows, _top + position, Wrap, _workspace.Matcher, showSelection: true, out int width);
+            _widest = Math.Max(_widest, width);
             skipRows = 0;
             position = newline < 0 ? read : end + unit;
         }
@@ -288,12 +373,19 @@ internal sealed unsafe class LogView : IDisposable
     }
 
     /// <summary>
-    /// Called after a paint: the thumb size depends on how many bytes fit on screen, which is only
-    /// known once they've been drawn.
+    /// Called after a paint: the thumbs' sizes depend on how many bytes fit on screen and how wide
+    /// the lines are, which are only known once they've been drawn.
     /// </summary>
     public void AfterPaint()
     {
-        if (PageSize() != _scrollPage) UpdateScrollBar();
+        // Scrolled further right than the lines now go, as after the window's been made wider.
+        if (!Wrap && _left > MaxLeft)
+        {
+            _left = MaxLeft;
+            Redraw();
+        }
+
+        if (PageSize() != _scrollPage || (!Wrap && ContentWidth != _scrollWidth)) UpdateScrollBar();
     }
 
     /// <summary>
@@ -330,6 +422,21 @@ internal sealed unsafe class LogView : IDisposable
         }
 
         SetScrollInfo(_hwnd, SB_VERT, &si, 1);
+
+        // With wrapping on, the window hides this scroll bar.
+        if (Wrap) return;
+
+        _scrollWidth = ContentWidth;
+        var side = new SCROLLINFO
+        {
+            cbSize = (uint)sizeof(SCROLLINFO),
+            fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL,
+            nMin = 0,
+            nMax = _scrollWidth - 1,
+            nPage = (uint)Math.Max(0, _workspace.Width),
+            nPos = _left,
+        };
+        SetScrollInfo(_hwnd, SB_HORZ, &side, 1);
     }
 
     public void Dispose() => _file.Dispose();
@@ -421,10 +528,12 @@ internal sealed unsafe class LogView : IDisposable
 
     /// <summary>
     /// Scrolls a position into view if it isn't already, a third of the way down so there's
-    /// something to see before it, and stops following so it stays there.
+    /// something to see before it, and stops following so it stays there. With wrapping off, it
+    /// scrolls sideways too, if need be, to show the text up to <paramref name="end"/>.
     /// </summary>
     /// <param name="position">The position</param>
-    public void Reveal(TextPos position)
+    /// <param name="end">Where the text to show ends, as for a match; null to leave the sideways scroll alone</param>
+    public void Reveal(TextPos position, TextPos? end = null)
     {
         _follow = false;
 
@@ -432,12 +541,44 @@ internal sealed unsafe class LogView : IDisposable
         bool onShow = _measuredTop == _top && position.Line >= _top && position.Line < _top + _visibleBytes
             && _file.LinesForward(position.Line, 1) is long next && (next < 0 || next < _top + _visibleBytes);
         if (!onShow) Position = (_file.LinesBack(position.Line, VisibleRows / 3), 0);
+        if (!Wrap && end is { } last) RevealAcross(position, last);
 
         Changed();
     }
 
     /// <summary>
-    /// Selects a whole line and scrolls it into view, as picking it in the filter pane does.
+    /// Scrolls sideways to show part of a line if it isn't already, as <see cref="SideScroll.Reveal"/> says.
+    /// </summary>
+    /// <param name="start">Where the part starts</param>
+    /// <param name="end">Where it ends; on a later line, the part runs to the end of this one</param>
+    private void RevealAcross(TextPos start, TextPos end)
+    {
+        var line = LineText(start.Line);
+        int count = ExpandTabs(line);
+        var columnOf = _workspace.ColumnOf;
+        int from = columnOf[Math.Min(start.Index, line.Length)];
+        int to = end.Line == start.Line ? columnOf[Math.Clamp(end.Index, 0, line.Length)] : count;
+
+        // Measured in the font the line's drawn in, as a bold one's wider in a proportional font.
+        nint dc = _workspace.MeasureDc;
+        var style = LookOf(line).Style;
+        nint oldFont = style != TextStyle.None ? SelectObject(dc, _workspace.FontFor(style)) : 0;
+        int fromX, toX;
+        fixed (char* chars = _workspace.Expanded)
+        {
+            fromX = TextWidth(dc, chars, from);
+            toX = TextWidth(dc, chars, to);
+            _widest = Math.Max(_widest, TextWidth(dc, chars, count));
+        }
+
+        if (oldFont != 0) SelectObject(dc, oldFont);
+
+        _left = SideScroll.Reveal(fromX, toX, _left, _workspace.Width - 2 * Margin, MaxLeft);
+    }
+
+    /// <summary>
+    /// Selects a whole line and scrolls it into view, as picking it in the filter pane does. It
+    /// doesn't scroll sideways, so stepping through the pane keeps the same part of each line on show.
     /// </summary>
     /// <param name="lineStart">The line's start</param>
     public void GoToLine(long lineStart)
@@ -469,14 +610,19 @@ internal sealed unsafe class LogView : IDisposable
         var bytes = _workspace.View.AsSpan(0, read);
         int newline = _file.IndexOfNewline(bytes);
         if (newline >= 0) bytes = bytes[..newline];
-        DrawLine(dc, y, bytes, 0, lineStart, wrap: false, matcher, showSelection: false);
+        DrawLine(dc, y, Margin, bytes, 0, lineStart, wrap: false, matcher, showSelection: false, out _);
     }
 
     /// <summary>
-    /// Scrolls while a selection's being dragged past the top or bottom of the view.
+    /// Scrolls while a selection's being dragged past the edge of the view.
     /// </summary>
     /// <param name="rows">How many rows, negative for up</param>
-    public void DragScroll(int rows) => ScrollBy(rows);
+    /// <param name="pixels">How far sideways, negative for left</param>
+    public void DragScroll(int rows, int pixels)
+    {
+        ScrollBy(rows);
+        ScrollSideways(pixels);
+    }
 
     /// <summary>
     /// Gets the selected text as it is in the file: real tabs rather than the spaces they're
@@ -614,7 +760,7 @@ internal sealed unsafe class LogView : IDisposable
                 {
                     if (y < rowTop + lineHeight)
                     {
-                        int column = ColumnAt(text, start, rowEnd, x - Margin);
+                        int column = ColumnAt(text, start, rowEnd, x - TextLeft);
                         return new TextPos(lineStart, Selection.IndexAtColumn(_workspace.ColumnOf, line.Length, column));
                     }
 
@@ -696,30 +842,20 @@ internal sealed unsafe class LogView : IDisposable
     /// </summary>
     /// <param name="dc">Where to draw</param>
     /// <param name="y">Where the line's first drawn row goes</param>
+    /// <param name="left">Where the text starts across the row</param>
     /// <param name="bytes">The line's bytes, without its newline</param>
     /// <param name="skipRows">How many of its rows are scrolled off the top</param>
     /// <param name="lineStart">The line's byte offset, to tell whether it's selected</param>
     /// <param name="wrap">Whether to wrap it, or draw one row cut off at the edge</param>
     /// <param name="matcher">What to mark matches of, if anything</param>
     /// <param name="showSelection">Whether to show the selection</param>
+    /// <param name="width">The line's width, not wrapping; 0 wrapping, when it isn't measured</param>
     /// <returns>Where the next line goes</returns>
-    private int DrawLine(nint dc, int y, ReadOnlySpan<byte> bytes, int skipRows, long lineStart, bool wrap, Matcher? matcher, bool showSelection)
+    private int DrawLine(nint dc, int y, int left, ReadOnlySpan<byte> bytes, int skipRows, long lineStart, bool wrap, Matcher? matcher, bool showSelection, out int width)
     {
         var line = Decode(bytes);
         int length = line.Length;
-
-        uint fore = DefaultFore, back = DefaultBack;
-        var style = TextStyle.None;
-        foreach (var rule in _workspace.Rules.Rules)
-        {
-            if (rule.Matches(line))
-            {
-                fore = rule.Fore ?? DefaultFore;
-                back = rule.Back ?? DefaultBack;
-                style = rule.Style;
-                break;
-            }
-        }
+        var (fore, back, style) = LookOf(line);
 
         int count = ExpandTabs(line);
         SetTextColor(dc, fore);
@@ -737,15 +873,16 @@ internal sealed unsafe class LogView : IDisposable
         int row = 0;
         fixed (char* chars = _workspace.Expanded)
         {
+            width = wrap ? 0 : TextWidth(dc, chars, count);
             do
             {
                 int end = wrap ? Wrapping.RowEnd(text, start, Fit(text, start)) : count;
                 if (row++ >= skipRows)
                 {
                     var rect = new RECT { left = 0, top = y, right = _workspace.Width, bottom = y + lineHeight };
-                    ExtTextOutW(dc, Margin, y + offset, ETO_OPAQUE | ETO_CLIPPED, &rect, chars + start, (uint)(end - start), null);
-                    if (matcher is not null) DrawMatches(dc, y, chars, start, end, line, matcher);
-                    if (selected is { } columns) DrawSelected(dc, y, chars, start, end, end >= count, columns);
+                    ExtTextOutW(dc, left, y + offset, ETO_OPAQUE | ETO_CLIPPED, &rect, chars + start, (uint)(end - start), null);
+                    if (matcher is not null) DrawMatches(dc, y, left, chars, start, end, line, matcher);
+                    if (selected is { } columns) DrawSelected(dc, y, left, chars, start, end, end >= count, columns);
                     SetTextColor(dc, fore);
                     SetBkColor(dc, back);
 
@@ -763,28 +900,43 @@ internal sealed unsafe class LogView : IDisposable
     }
 
     /// <summary>
+    /// Works out how a line's drawn, from the first highlight rule that matches it.
+    /// </summary>
+    /// <param name="line">The line's decoded text</param>
+    /// <returns>The text and background colours, and the font's style</returns>
+    private (uint Fore, uint Back, TextStyle Style) LookOf(ReadOnlySpan<char> line)
+    {
+        foreach (var rule in _workspace.Rules.Rules)
+        {
+            if (rule.Matches(line)) return (rule.Fore ?? DefaultFore, rule.Back ?? DefaultBack, rule.Style);
+        }
+
+        return (DefaultFore, DefaultBack, TextStyle.None);
+    }
+
+    /// <summary>
     /// Draws the selected part of one row over the top of it, in the selection's colours. A
     /// selection that carries on to the next line shows a little past the row's end, so selecting
     /// a line's end (and so its newline) can be seen.
     /// </summary>
-    private void DrawSelected(nint dc, int y, char* chars, int rowStart, int rowEnd, bool lastRow, (int From, int To, bool PastEnd) columns)
+    private void DrawSelected(nint dc, int y, int left, char* chars, int rowStart, int rowEnd, bool lastRow, (int From, int To, bool PastEnd) columns)
     {
         bool marker = columns.PastEnd && lastRow;
         int extra = marker ? Math.Max(4, _workspace.AverageCharWidth / 2) : 0;
-        DrawSpan(dc, y, chars, rowStart, rowEnd, columns.From, columns.To, extra, SelectedFore, SelectedBack);
+        DrawSpan(dc, y, left, chars, rowStart, rowEnd, columns.From, columns.To, extra, SelectedFore, SelectedBack);
     }
 
     /// <summary>
     /// Marks every match of the Find bar's search in one row of a line.
     /// </summary>
     /// <param name="line">The line's decoded text, matching the workspace's column map</param>
-    private void DrawMatches(nint dc, int y, char* chars, int rowStart, int rowEnd, ReadOnlySpan<char> line, Matcher matcher)
+    private void DrawMatches(nint dc, int y, int left, char* chars, int rowStart, int rowEnd, ReadOnlySpan<char> line, Matcher matcher)
     {
         var columnOf = _workspace.ColumnOf;
         int from = 0;
         while (matcher.Next(line, from, out int start, out int length))
         {
-            DrawSpan(dc, y, chars, rowStart, rowEnd, columnOf[start], columnOf[start + length], 0, MatchFore, MatchBack);
+            DrawSpan(dc, y, left, chars, rowStart, rowEnd, columnOf[start], columnOf[start + length], 0, MatchFore, MatchBack);
             from = start + length;
         }
     }
@@ -793,14 +945,14 @@ internal sealed unsafe class LogView : IDisposable
     /// Redraws part of one row in other colours: whichever columns of <paramref name="from"/> to
     /// <paramref name="to"/> fall within the row, plus <paramref name="extra"/> pixels after them.
     /// </summary>
-    private void DrawSpan(nint dc, int y, char* chars, int rowStart, int rowEnd, int from, int to, int extra, uint fore, uint back)
+    private void DrawSpan(nint dc, int y, int textLeft, char* chars, int rowStart, int rowEnd, int from, int to, int extra, uint fore, uint back)
     {
         from = Math.Clamp(from, rowStart, rowEnd);
         to = Math.Clamp(to, rowStart, rowEnd);
         if (from >= to && extra == 0) return;
 
-        int left = Margin + TextWidth(dc, chars + rowStart, from - rowStart);
-        int right = Margin + TextWidth(dc, chars + rowStart, to - rowStart) + extra;
+        int left = textLeft + TextWidth(dc, chars + rowStart, from - rowStart);
+        int right = textLeft + TextWidth(dc, chars + rowStart, to - rowStart) + extra;
 
         SetTextColor(dc, fore);
         SetBkColor(dc, back);
@@ -929,6 +1081,29 @@ internal sealed unsafe class LogView : IDisposable
         // Characters past the drawing limit, and the line's end, all sit at the last column.
         for (; i <= line.Length; i++) columnOf[i] = column;
         return column;
+    }
+
+    /// <summary>
+    /// Scrolls sideways by some pixels, as far as the widest line drawn allows.
+    /// </summary>
+    /// <param name="pixels">How far, negative for left</param>
+    private void ScrollSideways(int pixels) => ScrollAcross(_left + pixels);
+
+    /// <summary>
+    /// Scrolls sideways to a given place, as far as the widest line drawn allows. Does nothing
+    /// with wrapping on, when there's nothing to the side.
+    /// </summary>
+    /// <param name="left">How far from the left, in pixels</param>
+    private void ScrollAcross(int left)
+    {
+        if (Wrap) return;
+
+        left = Math.Clamp(left, 0, MaxLeft);
+        if (left == _left) return;
+        _left = left;
+        if (!IsActive) return;
+        UpdateScrollBar();
+        InvalidateRect(_hwnd, null, 0);
     }
 
     private void KeepPosition()
