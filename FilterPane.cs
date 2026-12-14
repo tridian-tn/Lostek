@@ -58,10 +58,9 @@ internal static unsafe class FilterPane
     private static Matcher? _matcher;
     private static bool _exclude;
 
-    // The saved searches ticked in the pane, each by its name and which of the searches with that
-    // name it is, counting from 0, so two with the same name are ticked apart. While any are,
-    // they're what it filters by, rather than the Find bar's search.
-    private static readonly List<(string Name, int Nth)> Ticked = [];
+    // The saved searches ticked in the pane, each by its key, so two with the same name are ticked
+    // apart. While any are, they're what it filters by, rather than the Find bar's search.
+    private static readonly List<string> Ticked = [];
 
     // What it's filtering by, as worked out when it last started, and the ticked searches that
     // went into it, so a reload that leaves them as they were doesn't start it again.

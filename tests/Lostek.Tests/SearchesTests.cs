@@ -139,7 +139,7 @@ public class SavedSearchKeyTests
 
         var keys = SavedSearch.Keyed(searches).Select(entry => entry.Key).ToArray();
 
-        Assert.Equal([("Errors", 0), ("Warnings", 0), ("Errors", 1)], keys);
+        Assert.Equal(["Errors\00", "Warnings\00", "Errors\01"], keys);
     }
 
     [Fact]
