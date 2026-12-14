@@ -110,6 +110,12 @@ internal sealed unsafe class LogView : IDisposable
     public TextEncoding? ChosenEncoding => _file.ChosenEncoding;
 
     /// <summary>
+    /// Gets whether the file's lines end in a carriage return alone, once that's settled, so a
+    /// search or filter on it splits lines the same way; null while it's still to be worked out.
+    /// </summary>
+    public bool? CarriageReturnLines => _file.SettledCarriageReturnLines;
+
+    /// <summary>
     /// Reads the file in a given encoding, or goes back to working it out, staying on the same
     /// part of the file. The selection goes, because its offsets may not mean the same text.
     /// </summary>

@@ -102,6 +102,7 @@ internal sealed class Filter : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private readonly string _path;
     private readonly TextEncoding? _encoding;
+    private readonly bool? _carriageReturnLines;
     private readonly Action _changed;
     private volatile bool _stopped;
     private int _noticePending;
@@ -120,10 +121,13 @@ internal sealed class Filter : IDisposable
     /// <param name="changed">Called, on the filter's thread, when there's something new to show; not again until <see cref="Noticed"/></param>
     /// <param name="mostKept">The most lines kept</param>
     /// <param name="encoding">The encoding chosen for the file, if it's not to be worked out</param>
-    public Filter(string path, Matcher matcher, bool exclude, Action changed, int mostKept = MostKept, TextEncoding? encoding = null)
+    /// <param name="carriageReturnLines">Whether the file's lines end in a carriage return alone, as the
+    /// tab found, so the filter splits them the same way; null to work it out</param>
+    public Filter(string path, Matcher matcher, bool exclude, Action changed, int mostKept = MostKept, TextEncoding? encoding = null, bool? carriageReturnLines = null)
     {
         _path = path;
         _encoding = encoding;
+        _carriageReturnLines = carriageReturnLines;
         Matcher = matcher;
         Exclude = exclude;
         _changed = changed;
@@ -219,7 +223,7 @@ internal sealed class Filter : IDisposable
                 {
                     if (file is null || scan is null)
                     {
-                        file = new LogFile(_path, _encoding);
+                        file = new LogFile(_path, _encoding, _carriageReturnLines);
                         scan = new FilterScan(file, Matcher, Exclude, () => _stopped);
                     }
                     else if (file.ReopenIfReplaced() | file.Refresh() < scan.Offset)

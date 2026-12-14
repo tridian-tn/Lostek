@@ -226,6 +226,171 @@ public sealed class LogFileTests : IDisposable
         Assert.Equal(encoding, TextEncodings.Parse(TextEncodings.Name(encoding)));
     }
 
+    [Fact]
+    public void CarriageReturnLines_Utf8_WalksLinesBothWays()
+    {
+        using var file = Open(Text.UTF8.GetBytes("one\rtwo\rthree\r"));
+
+        Assert.True(file.CarriageReturnLines);
+        Assert.Equal(4, file.LinesForward(0, 1));
+        Assert.Equal(8, file.LinesForward(0, 2));
+        Assert.Equal(-1, file.LinesForward(8, 1));
+        Assert.Equal(4, file.LinesBack(8, 1));
+        Assert.Equal(4, file.LineStartAt(6));
+        Assert.Equal(4, file.TailStart(2));
+        Assert.Equal(3, file.CountNewlines(Text.UTF8.GetBytes("one\rtwo\rthree\r")));
+    }
+
+    [Fact]
+    public void CarriageReturnLines_Utf16LittleEndian_WalksLinesInWholeCharacters()
+    {
+        using var file = Open([0xFF, 0xFE, .. Text.Unicode.GetBytes("one\rtwo\rthree\r")]);
+
+        Assert.True(file.CarriageReturnLines);
+        Assert.Equal(10, file.LinesForward(0, 1));
+        Assert.Equal(18, file.LinesForward(10, 1));
+        Assert.Equal(18, file.TailStart(1));
+    }
+
+    [Fact]
+    public void CarriageReturnLines_Utf16BigEndian_WalksLinesInWholeCharacters()
+    {
+        using var file = Open([0xFE, 0xFF, .. Text.BigEndianUnicode.GetBytes("one\rtwo\rthree\r")]);
+
+        Assert.True(file.CarriageReturnLines);
+        Assert.Equal(10, file.LinesForward(0, 1));
+        Assert.Equal(18, file.TailStart(1));
+    }
+
+    [Theory]
+    [InlineData("one\r\ntwo\r\n")]
+    [InlineData("one\ntwo\n")]
+    [InlineData("one\rstray\ntwo\n")]
+    [InlineData("no line end yet")]
+    public void LineFeedLines_AreTheDefault(string text)
+    {
+        using var file = Open(Text.UTF8.GetBytes(text));
+
+        Assert.False(file.CarriageReturnLines);
+    }
+
+    [Fact]
+    public void ACarriageReturnAtTheEnd_WaitsForTheLineFeedThatMayFollow()
+    {
+        // A Windows line end caught half written: it mustn't settle on carriage returns.
+        string path = Create(Text.UTF8.GetBytes("first line\r"));
+        using var file = new LogFile(path);
+        Assert.False(file.CarriageReturnLines);
+
+        File.AppendAllText(path, "\nsecond line\r\n");
+        file.Refresh();
+
+        Assert.False(file.CarriageReturnLines);
+        Assert.Equal(12, file.LinesForward(0, 1));
+    }
+
+    [Fact]
+    public void AFileWithNoLineEndsYet_TakesCarriageReturnsWhenTheyCome()
+    {
+        string path = Create(Text.UTF8.GetBytes("first"));
+        using var file = new LogFile(path);
+
+        File.AppendAllText(path, " line\rsecond line\r");
+        file.Refresh();
+
+        Assert.True(file.CarriageReturnLines);
+        Assert.Equal(11, file.LinesForward(0, 1));
+    }
+
+    [Fact]
+    public void AFileReplacedByOneWithOtherLineEnds_IsReadWithTheNewOnes()
+    {
+        string path = Create(Text.UTF8.GetBytes("one\rtwo\r"));
+        using var file = new LogFile(path);
+        Assert.True(file.CarriageReturnLines);
+
+        File.Delete(path);
+        File.WriteAllText(path, "three\nfour\n");
+        Assert.True(file.ReopenIfReplaced());
+
+        Assert.False(file.CarriageReturnLines);
+        Assert.Equal(6, file.LinesForward(0, 1));
+    }
+
+    [Fact]
+    public void AFileOfNullsMadeBigInAdvance_WaitsForTextBeforeSettlingItsLineEnds()
+    {
+        // Well over what's looked at, but all padding: there's nothing to go by yet.
+        string path = Create(new byte[100_000]);
+        using var file = new LogFile(path);
+        Assert.Null(file.SettledCarriageReturnLines);
+
+        WriteAt(path, 0, Text.UTF8.GetBytes("one\rtwo\r"));
+        file.Refresh();
+
+        Assert.True(file.CarriageReturnLines);
+        Assert.Equal(4, file.LinesForward(0, 1));
+    }
+
+    [Fact]
+    public void AHalfWrittenWindowsLineEnd_BeforePadding_IsntTakenForACarriageReturnLine()
+    {
+        string path = Create([.. Text.UTF8.GetBytes("first line\r"), .. new byte[100]]);
+        using var file = new LogFile(path);
+        Assert.False(file.CarriageReturnLines);
+
+        WriteAt(path, 11, Text.UTF8.GetBytes("\nsecond line\r\n"));
+        file.Refresh();
+
+        Assert.False(file.CarriageReturnLines);
+        Assert.Equal(12, file.LinesForward(0, 1));
+    }
+
+    [Fact]
+    public void SettledCarriageReturnLines_IsNullUntilThereIsALineEnd()
+    {
+        using var waiting = Open(Text.UTF8.GetBytes("no line end yet"));
+        using var settled = Open(Text.UTF8.GetBytes("one\rtwo\r"));
+
+        Assert.Null(waiting.SettledCarriageReturnLines);
+        Assert.True(settled.SettledCarriageReturnLines);
+    }
+
+    [Fact]
+    public void AGivenLineEnd_IsUsed_BeforeTheFileShowsOne()
+    {
+        // As a search does with a tab's file, so the two split lines alike.
+        using var file = new LogFile(Create(Text.UTF8.GetBytes("no line end yet")), carriageReturnLines: true);
+
+        Assert.True(file.CarriageReturnLines);
+        Assert.True(file.SettledCarriageReturnLines);
+    }
+
+    [Fact]
+    public void AGivenLineEnd_IsWorkedOutAgain_WhenTheFileIsReplaced()
+    {
+        string path = Create(Text.UTF8.GetBytes("one\rtwo\r"));
+        using var file = new LogFile(path, carriageReturnLines: true);
+
+        File.Delete(path);
+        File.WriteAllText(path, "three\nfour\n");
+        Assert.True(file.ReopenIfReplaced());
+
+        Assert.False(file.CarriageReturnLines);
+    }
+
+    [Fact]
+    public void AGivenLineEnd_IsWorkedOutAgain_WhenTheFileIsCutShort()
+    {
+        string path = Create(Text.UTF8.GetBytes("one\rtwo\rthree\r"));
+        using var file = new LogFile(path, carriageReturnLines: true);
+
+        File.WriteAllText(path, "a\nb\n");
+        file.Refresh();
+
+        Assert.False(file.CarriageReturnLines);
+    }
+
     private LogFile Open(byte[] content) => new(Create(content));
 
     private string Create(byte[] content)

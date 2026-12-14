@@ -23,6 +23,27 @@ public sealed class FilterScanTests : IDisposable
     }
 
     [Fact]
+    public void CarriageReturnLines_AreSplitAndNumbered()
+    {
+        var file = Open(Encoding.UTF8.GetBytes("ok\ran error\rok\rERROR again\r"));
+        var hits = Scan(new FilterScan(file, Text("error"), exclude: false));
+
+        Assert.Equal([(3L, 1L), (15L, 3L)], hits);
+    }
+
+    [Fact]
+    public void CarriageReturnLines_AreCountedThroughChunksThatAreSkipped()
+    {
+        var text = new StringBuilder();
+        for (int i = 0; i < 40_000; i++) text.Append(i % 7_000 == 6_999 ? $"line {i} error\r" : $"line {i} is fine and dandy\r");
+        var file = Open(Encoding.UTF8.GetBytes(text.ToString()));
+
+        var lines = Scan(new FilterScan(file, Text("error"), exclude: false)).Select(hit => hit.Line);
+
+        Assert.Equal([6_999L, 13_999L, 20_999L, 27_999L, 34_999L], lines);
+    }
+
+    [Fact]
     public void Excluding_PassesTheOtherLines()
     {
         var file = Open(Encoding.UTF8.GetBytes("ok\nan error\nfine\n"));

@@ -36,6 +36,7 @@ Neither needs .NET installed.
 - Both windows' **Edit file** opens the file itself in your .txt editor; saving it applies the change straight away too
 - Copes with the file being truncated, or renamed and recreated (log rotation), and never locks it
 - Reads UTF-8, ANSI and UTF-16 (either byte order, with or without a byte-order mark); the title bar says when it's UTF-16. If it guesses wrong, **View → Encoding** sets a tab's encoding by hand, and the session remembers it
+- Reads Windows (CR LF), Unix (LF) and old Mac (CR) line endings. A file whose lines end in a carriage return alone is split on those
 - Ignores the run of nulls at the end of files that are made bigger in advance (IIS logs, for one), and shows text as it's written over them
 
 The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on, so scrolling up unticks Follow tail) and **Highlighting**, which opens the Highlighting window. The menu bar has **File** (Open, Close tab, Open session, Save session as, Export filter results, Export settings, Import settings, Reset settings, Exit), **Edit** (Copy, Select all, Find, Find next, Find previous, Saved searches), **View** (Follow tail, Go to top, Next tab, Previous tab, Wrap long lines, Filter pane, Encoding, Highlighting, Settings) and **Help** (Check for updates, About). The update check only runs when you ask, sends nothing about you, and offers to open the release page if there's a newer version.

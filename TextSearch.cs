@@ -133,7 +133,7 @@ internal sealed class TextSearch
             // Nothing that could match: skip every whole line in the chunk without decoding it.
             if (!_matcher.MightMatch(data, _file.Encoding) && offset + read < _file.Length)
             {
-                int lastNewline = LastNewline(data);
+                int lastNewline = _file.LastIndexOfNewline(data);
                 if (lastNewline >= 0)
                 {
                     int skip = lastNewline + unit;
@@ -241,12 +241,6 @@ internal sealed class TextSearch
             end = chunkStart + first;
         }
     }
-
-    /// <summary>
-    /// Finds the last newline in some bytes, or -1. Only asked of UTF-8 files: they're the only
-    /// ones a matcher can rule chunks out of.
-    /// </summary>
-    private static int LastNewline(ReadOnlySpan<byte> bytes) => bytes.LastIndexOf((byte)'\n');
 
     private void Report(long bytes)
     {

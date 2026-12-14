@@ -231,6 +231,22 @@ public sealed class TextSearchTests : IDisposable
     }
 
     [Fact]
+    public void CarriageReturnLines_FindsTheLine_PastChunksThatAreSkipped()
+    {
+        // Well over one chunk before the match, so whole chunks are skipped up to their last line end.
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < 10_000; i++) text.Append($"line {i} is fine\r");
+        int start = text.Length;
+        text.Append("found the NEEDLE here\rafter\r");
+        var search = Search(Text.UTF8.GetBytes(text.ToString()), "needle");
+
+        var hit = search.Forward(new TextPos(0, 0))!.Value;
+
+        Assert.Equal(new TextPos(start, 10), hit.Start);
+        Assert.Equal(new TextPos(start, 16), hit.End);
+    }
+
+    [Fact]
     public void Cancelled_GivesNothing()
     {
         var search = new TextSearch(Open(Text.UTF8.GetBytes("ERROR\n")), Matcher.Create("error", false, false, out _)!, cancelled: () => true);

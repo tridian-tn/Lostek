@@ -61,6 +61,10 @@ internal static class TextEncodings
 /// <remarks>
 /// In UTF-16 files every offset this hands out is even, so a newline is always found as a
 /// whole character and never as a stray 0x0A byte inside some other character.
+/// <para>
+/// A newline is a line feed, with or without a carriage return before it, unless the file's
+/// lines end in a carriage return alone, as old Mac files' do: then it's the carriage return.
+/// </para>
 /// </remarks>
 internal sealed unsafe class LogFile : IDisposable
 {
@@ -78,16 +82,24 @@ internal sealed unsafe class LogFile : IDisposable
     private SafeFileHandle _handle;
     private long _rawLength = -1;
     private bool _encodingKnown;
+    private bool _lineEndKnown;
+
+    // How another LogFile on the same file found its lines end, to go by until the file's
+    // replaced or cut short, so the two split lines the same way.
+    private bool? _givenLineEnd;
 
     /// <summary>
     /// Opens the file without locking it, so whoever's writing it can keep writing, rename it or delete it.
     /// </summary>
     /// <param name="path">The file to open</param>
     /// <param name="encoding">The encoding to read it in; null to work it out</param>
-    public LogFile(string path, TextEncoding? encoding = null)
+    /// <param name="carriageReturnLines">Whether its lines end in a carriage return alone, as another
+    /// LogFile on it found; null to work it out</param>
+    public LogFile(string path, TextEncoding? encoding = null, bool? carriageReturnLines = null)
     {
         Path = System.IO.Path.GetFullPath(path);
         ChosenEncoding = encoding;
+        _givenLineEnd = carriageReturnLines;
         _handle = Open(Path);
         Refresh();
     }
@@ -111,6 +123,7 @@ internal sealed unsafe class LogFile : IDisposable
     {
         ChosenEncoding = encoding;
         _encodingKnown = false;
+        _givenLineEnd = null;
         _rawLength = -1;
         Refresh();
     }
@@ -119,6 +132,18 @@ internal sealed unsafe class LogFile : IDisposable
     /// Gets whether the path found no file at the last check. What was last read stays on show.
     /// </summary>
     public bool IsMissing { get; private set; }
+
+    /// <summary>
+    /// Gets whether lines end in a carriage return alone, as old Mac files' do, rather than in a
+    /// line feed.
+    /// </summary>
+    public bool CarriageReturnLines { get; private set; }
+
+    /// <summary>
+    /// Gets <see cref="CarriageReturnLines"/> once it's been settled, to hand to another LogFile
+    /// on the same file; null while it's still waiting for a line end to go by.
+    /// </summary>
+    public bool? SettledCarriageReturnLines => _lineEndKnown ? CarriageReturnLines : null;
 
     /// <summary>
     /// Gets the number of bytes in one character unit: 1 for UTF-8, 2 for UTF-16.
@@ -139,6 +164,7 @@ internal sealed unsafe class LogFile : IDisposable
     public long Refresh()
     {
         long raw = RandomAccess.GetLength(_handle);
+        if (raw < Length) _givenLineEnd = null;
         if (!_encodingKnown || raw < Length) DetectEncoding(raw);
 
         if (raw != _rawLength)
@@ -153,6 +179,8 @@ internal sealed unsafe class LogFile : IDisposable
             Length = TextEndAfter(Length, raw);
         }
 
+        // From the text, now its end is known: not from any nulls after it.
+        if (!_lineEndKnown) DetectLineEnd();
         return Length;
     }
 
@@ -186,6 +214,7 @@ internal sealed unsafe class LogFile : IDisposable
         _handle = fresh;
         _rawLength = -1;
         _encodingKnown = false;
+        _givenLineEnd = null;
         Length = 0;
         Refresh();
         return true;
@@ -212,7 +241,7 @@ internal sealed unsafe class LogFile : IDisposable
     /// <returns>The newline's byte offset within <paramref name="bytes"/>, or -1</returns>
     public int IndexOfNewline(ReadOnlySpan<byte> bytes)
     {
-        if (Encoding == TextEncoding.Utf8) return bytes.IndexOf((byte)'\n');
+        if (Encoding == TextEncoding.Utf8) return bytes.IndexOf(NewlineByte);
 
         int index = MemoryMarshal.Cast<byte, char>(bytes).IndexOf(NewlineUnit);
         return index < 0 ? -1 : index * 2;
@@ -225,7 +254,7 @@ internal sealed unsafe class LogFile : IDisposable
     /// <returns>How many newlines there are</returns>
     public int CountNewlines(ReadOnlySpan<byte> bytes)
     {
-        if (Encoding == TextEncoding.Utf8) return bytes.Count((byte)'\n');
+        if (Encoding == TextEncoding.Utf8) return bytes.Count(NewlineByte);
         return MemoryMarshal.Cast<byte, char>(bytes).Count(NewlineUnit);
     }
 
@@ -301,11 +330,19 @@ internal sealed unsafe class LogFile : IDisposable
 
     public void Dispose() => _handle.Dispose();
 
+    private byte NewlineByte => CarriageReturnLines ? (byte)'\r' : (byte)'\n';
+
     /// <summary>
     /// Gets the newline character as it sits in memory after a UTF-16 file's bytes are cast to
-    /// chars. Windows is little-endian, so in a big-endian file it comes out byte-swapped.
+    /// chars.
     /// </summary>
-    private char NewlineUnit => Encoding == TextEncoding.Utf16BigEndian ? (char)0x0A00 : '\n';
+    private char NewlineUnit => Unit(CarriageReturnLines ? '\r' : '\n');
+
+    /// <summary>
+    /// Gets a character as it sits in memory after a UTF-16 file's bytes are cast to chars.
+    /// Windows is little-endian, so in a big-endian file it comes out byte-swapped.
+    /// </summary>
+    private char Unit(char c) => Encoding == TextEncoding.Utf16BigEndian ? (char)((c << 8) | (c >> 8)) : c;
 
     private long AlignDown(long position) => position & ~(long)(UnitSize - 1);
 
@@ -345,7 +382,7 @@ internal sealed unsafe class LogFile : IDisposable
     /// <returns>The newline's byte offset within <paramref name="bytes"/>, or -1</returns>
     public int LastIndexOfNewline(ReadOnlySpan<byte> bytes)
     {
-        if (Encoding == TextEncoding.Utf8) return bytes.LastIndexOf((byte)'\n');
+        if (Encoding == TextEncoding.Utf8) return bytes.LastIndexOf(NewlineByte);
 
         int index = MemoryMarshal.Cast<byte, char>(bytes).LastIndexOf(NewlineUnit);
         return index < 0 ? -1 : index * 2;
@@ -411,6 +448,9 @@ internal sealed unsafe class LogFile : IDisposable
     /// <param name="raw">The file's size on disk</param>
     private void DetectEncoding(long raw)
     {
+        // A different encoding, or a different file, may end its lines differently too.
+        _lineEndKnown = false;
+
         if (ChosenEncoding is { } chosen)
         {
             Encoding = chosen;
@@ -450,6 +490,44 @@ internal sealed unsafe class LogFile : IDisposable
         if (pairs < 4) return;
         if (oddZeros > pairs * 0.6 && evenZeros < pairs * 0.1) Encoding = TextEncoding.Utf16LittleEndian;
         else if (evenZeros > pairs * 0.6 && oddZeros < pairs * 0.1) Encoding = TextEncoding.Utf16BigEndian;
+    }
+
+    /// <summary>
+    /// Works out how lines end from the start of the text: in a carriage return alone if there
+    /// are carriage returns but no line feeds. It waits until there's a line end to go by, or
+    /// more text than it looks at, and goes with line feeds then.
+    /// </summary>
+    private void DetectLineEnd()
+    {
+        if (_givenLineEnd is { } given)
+        {
+            CarriageReturnLines = given;
+            _lineEndKnown = true;
+            return;
+        }
+
+        CarriageReturnLines = false;
+        int read = Read(0, _scan.AsSpan(0, ChunkSize));
+        var sample = _scan.AsSpan(0, (int)AlignDown(read));
+
+        // A carriage return at the end of the text may be half a Windows line end, with its line
+        // feed still to be written, so it's not counted.
+        int unit = UnitSize;
+        var settled = sample.Length > 0 ? sample[..^unit] : sample;
+        bool lineFeed, carriageReturn;
+        if (Encoding == TextEncoding.Utf8)
+        {
+            lineFeed = sample.Contains((byte)'\n');
+            carriageReturn = settled.Contains((byte)'\r');
+        }
+        else
+        {
+            lineFeed = MemoryMarshal.Cast<byte, char>(sample).Contains(Unit('\n'));
+            carriageReturn = MemoryMarshal.Cast<byte, char>(settled).Contains(Unit('\r'));
+        }
+
+        CarriageReturnLines = carriageReturn && !lineFeed;
+        _lineEndKnown = lineFeed || carriageReturn || Length > ChunkSize;
     }
 
     private static SafeFileHandle Open(string path) =>

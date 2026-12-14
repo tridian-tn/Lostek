@@ -434,12 +434,13 @@ internal static unsafe class FindBar
 
         string path = tab.Path;
         var encoding = tab.ChosenEncoding;
+        var carriageReturnLines = tab.CarriageReturnLines;
         var thread = new Thread(() =>
         {
             SearchHit? hit = null;
             try
             {
-                using var file = new LogFile(path, encoding);
+                using var file = new LogFile(path, encoding, carriageReturnLines);
                 long length = Math.Max(1, file.Length);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 var search = new TextSearch(
