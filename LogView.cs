@@ -34,6 +34,11 @@ internal sealed unsafe class LogView : IDisposable
     private const uint MatchFore = 0x000000;
     private const uint MatchBack = 0x50C8FF;
 
+    // The outline round the line that was last clicked: the selection's blue, or white on a
+    // line that's too dark for it to show.
+    private const uint MarkColour = SelectedBack;
+    private const uint MarkColourOnDark = 0xFFFFFF;
+
     private readonly Workspace _workspace;
     private readonly nint _hwnd;
     private readonly LogFile _file;
@@ -63,6 +68,12 @@ internal sealed unsafe class LogView : IDisposable
     // to. No anchor means nothing's selected.
     private TextPos? _anchor;
     private TextPos _caret;
+
+    // Whether the last click was below the last line, so no line was clicked to be outlined.
+    private bool _clickedBelow;
+
+    // Where the last line drawn ends, below which a click isn't on a line.
+    private int _textBottom;
 
     /// <summary>
     /// Opens a tab on a file, at its end and following it.
@@ -375,6 +386,7 @@ internal sealed unsafe class LogView : IDisposable
 
         _visibleBytes = position;
         _measuredTop = _top;
+        _textBottom = y;
         return y;
     }
 
@@ -453,6 +465,12 @@ internal sealed unsafe class LogView : IDisposable
     public bool HasSelection => _anchor is { } anchor && anchor != _caret;
 
     /// <summary>
+    /// Gets whether a line's marked as the one clicked, as it is after a click that didn't select
+    /// anything.
+    /// </summary>
+    public bool HasLineMark => _anchor is { } anchor && anchor == _caret && !_clickedBelow;
+
+    /// <summary>
     /// Starts a selection at a point in the view, or with <paramref name="extend"/>, moves the end
     /// of the current one there, as Shift+click does.
     /// </summary>
@@ -462,7 +480,12 @@ internal sealed unsafe class LogView : IDisposable
     public void StartSelection(int x, int y, bool extend)
     {
         var position = PositionAt(x, y);
-        if (!extend || _anchor is null) _anchor = position;
+        if (!extend || _anchor is null)
+        {
+            _anchor = position;
+            _clickedBelow = y >= _textBottom;
+        }
+
         _caret = position;
         Redraw();
     }
@@ -504,6 +527,7 @@ internal sealed unsafe class LogView : IDisposable
     {
         _anchor = anchor;
         _caret = caret;
+        _clickedBelow = false;
         Redraw();
     }
 
@@ -854,11 +878,12 @@ internal sealed unsafe class LogView : IDisposable
     /// <param name="lineStart">The line's byte offset, to tell whether it's selected</param>
     /// <param name="wrap">Whether to wrap it, or draw one row cut off at the edge</param>
     /// <param name="matcher">What to mark matches of, if anything</param>
-    /// <param name="showSelection">Whether to show the selection</param>
+    /// <param name="showSelection">Whether to show the selection, and the outline round a line that's been clicked</param>
     /// <param name="width">The line's width, not wrapping; 0 wrapping, when it isn't measured</param>
     /// <returns>Where the next line goes</returns>
     private int DrawLine(nint dc, int y, int left, ReadOnlySpan<byte> bytes, int skipRows, long lineStart, bool wrap, Matcher? matcher, bool showSelection, out int width)
     {
+        int top = y;
         var line = Decode(bytes);
         int length = line.Length;
         var (fore, back, style) = LookOf(line);
@@ -901,8 +926,58 @@ internal sealed unsafe class LogView : IDisposable
         }
 
         if (oldFont != 0) SelectObject(dc, oldFont);
+        if (showSelection && IsMarked(lineStart) && y > top) DrawMark(dc, top, y, skipRows == 0, start >= count, MarkColourOn(back));
 
         return y;
+    }
+
+    /// <summary>
+    /// Gets whether a line's the one last clicked, with nothing selected.
+    /// </summary>
+    /// <param name="lineStart">The line's byte offset</param>
+    private bool IsMarked(long lineStart) => HasLineMark && _caret.Line == lineStart;
+
+    /// <summary>
+    /// Outlines the line last clicked, so it's clear which it was. It's only a thin line round the
+    /// edge of its rows, so the text can still be seen, and selected, as ever.
+    /// </summary>
+    /// <param name="dc">Where to draw</param>
+    /// <param name="top">The top of the line's first row on show</param>
+    /// <param name="bottom">The bottom of its last row on show</param>
+    /// <param name="topEdge">Whether its first row's on show, rather than scrolled off the top</param>
+    /// <param name="bottomEdge">Whether its last row's on show, rather than off the bottom</param>
+    /// <param name="colour">The outline's colour</param>
+    private void DrawMark(nint dc, int top, int bottom, bool topEdge, bool bottomEdge, uint colour)
+    {
+        int thickness = Math.Max(1, (int)_workspace.Dpi / 96);
+        int right = _workspace.Width;
+        SetBkColor(dc, colour);
+        Fill(dc, 0, top, thickness, bottom);
+        Fill(dc, right - thickness, top, right, bottom);
+        if (topEdge) Fill(dc, 0, top, right, top + thickness);
+        if (bottomEdge) Fill(dc, 0, bottom - thickness, right, bottom);
+    }
+
+    /// <summary>
+    /// Works out what colour to outline a line in, so it shows against the line's background:
+    /// blue on a light line, as most are, and white on a dark one, a blue one included.
+    /// </summary>
+    /// <param name="back">The line's background, as a COLORREF</param>
+    /// <returns>The outline's colour</returns>
+    public static uint MarkColourOn(uint back)
+    {
+        int red = (int)(back & 0xFF), green = (int)((back >> 8) & 0xFF), blue = (int)((back >> 16) & 0xFF);
+        int lightness = (299 * red + 587 * green + 114 * blue) / 1000;
+        return lightness >= 160 ? MarkColour : MarkColourOnDark;
+    }
+
+    /// <summary>
+    /// Fills a rectangle with the background colour that's set.
+    /// </summary>
+    private static void Fill(nint dc, int left, int top, int right, int bottom)
+    {
+        var rect = new RECT { left = left, top = top, right = right, bottom = bottom };
+        ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rect, null, 0, null);
     }
 
     /// <summary>

@@ -421,7 +421,7 @@ internal static unsafe class HighlightDialog
         if (_loading || Chosen is null) return;
 
         var entry = _document.Entries[_selected];
-        entry.Rule = change(entry.Rule);
+        entry.Change(change(entry.Rule));
         Redraw();
     }
 
@@ -431,15 +431,16 @@ internal static unsafe class HighlightDialog
     }
 
     /// <summary>
-    /// Adds a rule after the chosen one, like it in everything but what it looks for, which is
-    /// typed in next: the cursor goes straight to Look for. With none chosen, it's pale red, like
-    /// the first of the defaults.
+    /// Adds a rule after the chosen one, a copy of it, what it looks for included: the cursor goes
+    /// straight to Look for with that selected, so it can be changed a little or typed over. It's
+    /// not kept unless it's changed. With none chosen, it's pale red, like the first of the
+    /// defaults, and looks for nothing yet.
     /// </summary>
     private static void AddRule()
     {
-        var rule = Chosen is { } chosen ? chosen with { Needle = "" } : new HighlightRule("", null, Rgb(0xFFC8C8));
+        var entry = Chosen is { } chosen ? HighlightEntry.CopyOf(chosen) : new HighlightEntry(new HighlightRule("", null, Rgb(0xFFC8C8)));
         int at = _selected >= 0 ? _selected + 1 : _document.Entries.Count;
-        _document.Entries.Insert(at, new HighlightEntry(rule));
+        _document.Entries.Insert(at, entry);
         _selected = at;
         FillRules();
         Load();
@@ -537,13 +538,13 @@ internal static unsafe class HighlightDialog
 
     /// <summary>
     /// Writes the rules to the file, leaving out any that were added but given nothing to look
-    /// for, and has the window draw with them. A rule whose regular expression is broken stops
+    /// for, or copied and never changed, and has the window draw with them. A rule whose regular expression is broken stops
     /// it: that rule's chosen, and what's wrong is said.
     /// </summary>
     /// <returns>False if the rules weren't written, which it's said</returns>
     private static bool Save()
     {
-        bool dropped = _document.Entries.RemoveAll(entry => entry.Rule.Needle.Length == 0) > 0;
+        bool dropped = _document.Entries.RemoveAll(entry => !entry.IsWorthKeeping) > 0;
         if (dropped)
         {
             _selected = Math.Min(_selected, _document.Entries.Count - 1);
@@ -581,14 +582,18 @@ internal static unsafe class HighlightDialog
     {
         if (draw->itemID >= (uint)_document.Entries.Count) return;
 
-        var rule = _document.Entries[(int)draw->itemID].Rule;
+        var entry = _document.Entries[(int)draw->itemID];
+        var rule = entry.Rule;
         nint dc = draw->hDC;
         var b = draw->rcItem;
         bool selected = (draw->itemState & ODS_SELECTED) != 0;
 
         Chrome.Fill(dc, b.left, b.top, b.right, b.bottom, rule.Back ?? 0xFFFFFF);
-        string text = rule.Needle.Length == 0 ? Strings.HighlightNewRuleHint : Describe(rule);
-        uint colour = rule.Needle.Length == 0 ? 0x808080 : rule.Fore ?? 0x000000;
+        // A rule that's new, empty or an unchanged copy, is greyed, and says it's new.
+        string text = rule.Needle.Length == 0 ? Strings.HighlightNewRuleHint
+            : entry.IsUneditedCopy ? string.Format(Strings.HighlightNewRuleCopy, Describe(rule))
+            : Describe(rule);
+        uint colour = !entry.IsWorthKeeping ? 0x808080 : rule.Fore ?? 0x000000;
         nint old = SelectObject(dc, _workspace.FontFor(rule.Style));
         SetBkMode(dc, TRANSPARENT);
         int bar = Frame.Scale(4);

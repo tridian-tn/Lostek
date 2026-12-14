@@ -202,6 +202,36 @@ internal sealed class HighlightEntry(HighlightRule rule)
     public HighlightRule Rule { get; set; } = rule;
 
     public List<string> Before { get; } = [];
+
+    /// <summary>
+    /// Gets whether this is a copy of another rule, made by New rule, that hasn't been changed
+    /// since: the same as the one it came from, so there's no point keeping it.
+    /// </summary>
+    public bool IsUneditedCopy { get; private set; }
+
+    /// <summary>
+    /// Gets whether the rule's worth writing to the file: it looks for something, and isn't a copy
+    /// that was never changed.
+    /// </summary>
+    public bool IsWorthKeeping => Rule.Needle.Length > 0 && !IsUneditedCopy;
+
+    /// <summary>
+    /// Makes a new entry that's a copy of a rule, as New rule does.
+    /// </summary>
+    /// <param name="rule">The rule to copy</param>
+    /// <returns>The copy, which isn't kept unless it's changed</returns>
+    public static HighlightEntry CopyOf(HighlightRule rule) => new(rule) { IsUneditedCopy = true };
+
+    /// <summary>
+    /// Changes the rule. A copy that's changed is a rule of its own from then on.
+    /// </summary>
+    /// <param name="rule">The rule as it now is</param>
+    public void Change(HighlightRule rule)
+    {
+        if (rule == Rule) return;
+        Rule = rule;
+        IsUneditedCopy = false;
+    }
 }
 
 /// <summary>

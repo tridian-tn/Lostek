@@ -345,3 +345,57 @@ public sealed class QuickSaveTests : IDisposable
         }
     }
 }
+
+public class HighlightCopyTests
+{
+    private static readonly HighlightRule Exception = new("exception", null, 0xC8C8FF);
+
+    [Fact]
+    public void Copy_LooksForTheSame_AndIsntKeptUnchanged()
+    {
+        var copy = HighlightEntry.CopyOf(Exception);
+
+        Assert.Equal(Exception, copy.Rule);
+        Assert.True(copy.IsUneditedCopy);
+        Assert.False(copy.IsWorthKeeping);
+    }
+
+    [Fact]
+    public void Copy_IsKept_OnceItsChanged()
+    {
+        var copy = HighlightEntry.CopyOf(Exception);
+
+        copy.Change(Exception with { Needle = "exception in request" });
+
+        Assert.False(copy.IsUneditedCopy);
+        Assert.True(copy.IsWorthKeeping);
+    }
+
+    [Fact]
+    public void Copy_IsKept_WithOnlyItsColourChanged()
+    {
+        var copy = HighlightEntry.CopyOf(Exception);
+
+        copy.Change(Exception with { Back = 0xC8FFC8 });
+
+        Assert.True(copy.IsWorthKeeping);
+    }
+
+    [Fact]
+    public void Copy_ChangedToWhatItWas_IsStillUnedited()
+    {
+        // As when Look for's text is set to what it already is.
+        var copy = HighlightEntry.CopyOf(Exception);
+
+        copy.Change(Exception);
+
+        Assert.True(copy.IsUneditedCopy);
+    }
+
+    [Fact]
+    public void NewRule_LookingForNothing_IsntKept()
+    {
+        Assert.False(new HighlightEntry(new HighlightRule("", null, null)).IsWorthKeeping);
+        Assert.True(new HighlightEntry(Exception).IsWorthKeeping);
+    }
+}

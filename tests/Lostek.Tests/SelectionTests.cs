@@ -244,6 +244,54 @@ public sealed class CopyTests : IDisposable
         Assert.Equal("abcdef", view.LinesText([0], 10));
     }
 
+    [Fact]
+    public void LineMark_IsShown_WhenNothingsSelected()
+    {
+        var view = Open(Text.UTF8.GetBytes("abcdef\nghijkl\n"));
+
+        view.Select(new TextPos(7, 2), new TextPos(7, 2));
+
+        Assert.True(view.HasLineMark);
+        Assert.False(view.HasSelection);
+    }
+
+    [Fact]
+    public void LineMark_Goes_WhenSomethingsSelected_OrTheSelectionsCleared()
+    {
+        var view = Open(Text.UTF8.GetBytes("abcdef\nghijkl\n"));
+        view.Select(new TextPos(7, 2), new TextPos(7, 2));
+
+        view.Select(new TextPos(7, 2), new TextPos(7, 4));
+        Assert.False(view.HasLineMark);
+
+        view.Select(new TextPos(7, 2), new TextPos(7, 2));
+        view.ClearSelection();
+        Assert.False(view.HasLineMark);
+    }
+
+    [Fact]
+    public void LineMark_IsntShown_ForAClickBelowTheText()
+    {
+        // Nothing's been drawn, so every point in the view is below the text.
+        var view = Open(Text.UTF8.GetBytes("abcdef\nghijkl\n"));
+
+        view.StartSelection(10, 5, extend: false);
+
+        Assert.False(view.HasLineMark);
+    }
+
+    [Theory]
+    [InlineData(0xFFFFFFu, 0xD77800u)]
+    [InlineData(0xC8C8FFu, 0xD77800u)]
+    [InlineData(0xD77800u, 0xFFFFFFu)]
+    [InlineData(0x2020C0u, 0xFFFFFFu)]
+    [InlineData(0x000000u, 0xFFFFFFu)]
+    public void LineMark_ShowsAgainstTheLinesBackground(uint back, uint expected)
+    {
+        // White, pale red, the selection's own blue, dark red and black, as COLORREFs.
+        Assert.Equal(expected, LogView.MarkColourOn(back));
+    }
+
     private LogView Open(byte[] content)
     {
         string path = Path.Combine(_folder, Guid.NewGuid().ToString("N") + ".log");

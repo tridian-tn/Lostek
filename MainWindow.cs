@@ -1044,6 +1044,7 @@ internal static unsafe class MainWindow
             case 'A' when control: SelectAll(); return true;
             case VK_ESCAPE when Active is { HasSelection: true } tab: tab.ClearSelection(); return true;
             case VK_ESCAPE when FindBar.Visible: FindBar.Close(); return true;
+            case VK_ESCAPE when Active is { HasLineMark: true } tab: tab.ClearSelection(); return true;
             case VK_OEM_COMMA when control: ShowSettings(); return true;
             case VK_TAB when control: Cycle(shift ? -1 : 1); return true;
             case VK_NEXT when control: Cycle(1); return true;

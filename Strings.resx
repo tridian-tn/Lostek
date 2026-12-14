@@ -748,6 +748,10 @@ Open the release page?</value>
     <value>New rule: type what to look for</value>
     <comment>In the list, for a rule that's just been added</comment>
   </data>
+  <data name="HighlightNewRuleCopy" xml:space="preserve">
+    <value>New rule: {0} (change it to keep it)</value>
+    <comment>In the list, for a copy of a rule that's just been added and not yet changed. {0} is what it looks for</comment>
+  </data>
   <data name="HighlightNot" xml:space="preserve">
     <value>not {0}</value>
     <comment>In the list, for a rule that colours the lines without the text. {0} is the text</comment>
