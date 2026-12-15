@@ -139,7 +139,7 @@ internal sealed class Settings : ConfigFile
             var (text, wrap) = WithoutOldWrap(file.Text);
             if (wrap is null) return null;
 
-            File.WriteAllText(Path, text, file.Encoding);
+            ConfigText.Write(Path, text, file.Encoding);
             Reload();
             return wrap;
         }
@@ -207,7 +207,7 @@ internal sealed class Settings : ConfigFile
 
             var (text, encoding) = read.Value;
             foreach (var (name, value) in values) text = WithValue(text, name, value);
-            File.WriteAllText(Path, text, encoding);
+            ConfigText.Write(Path, text, encoding);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

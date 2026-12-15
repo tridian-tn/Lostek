@@ -135,7 +135,7 @@ internal sealed class SavedSearches : ConfigFile
             string existing = file.Text;
             string newline = existing.Contains("\r\n") || existing.Length == 0 ? "\r\n" : "\n";
             string before = existing.Length == 0 || existing.EndsWith('\n') ? "" : newline;
-            File.WriteAllText(Path, existing + before + search.Format() + newline, file.Encoding);
+            ConfigText.Write(Path, existing + before + search.Format() + newline, file.Encoding);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

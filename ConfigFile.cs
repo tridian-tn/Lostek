@@ -87,12 +87,38 @@ internal abstract class ConfigFile
 
     /// <summary>
     /// Gets the folder config files live in: beside the exe for a portable copy, and otherwise the
-    /// user's roaming profile.
+    /// user's roaming profile. It's worked out once, so a file turning up beside the exe while
+    /// Lostek's running doesn't split its config between two folders.
     /// </summary>
-    public static string Folder => FolderOverride ??
-        (FileNames.Any(name => File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, name)))
-            ? AppContext.BaseDirectory
-            : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lostek"));
+    public static string Folder => FolderOverride ?? FoundFolder.Value;
+
+    private static readonly Lazy<string> FoundFolder = new(() => IsPortable(AppContext.BaseDirectory)
+        ? AppContext.BaseDirectory
+        : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lostek"));
+
+    /// <summary>
+    /// Says whether a folder holds a portable copy's config: one of Lostek's config files,
+    /// starting with the heading Lostek gives them, such as "# Lostek settings". Another
+    /// program's settings.txt beside the exe doesn't count.
+    /// </summary>
+    /// <param name="folder">The folder</param>
+    /// <returns>Whether it does</returns>
+    internal static bool IsPortable(string folder) => FileNames.Any(name => HasHeading(System.IO.Path.Combine(folder, name)));
+
+    /// <summary>
+    /// Says whether a file starts with the heading Lostek gives its config files.
+    /// </summary>
+    private static bool HasHeading(string path)
+    {
+        try
+        {
+            return File.Exists(path) && ConfigText.Read(path, out _) is { } read && read.Text.TrimStart().StartsWith("# Lostek", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Gets or sets a folder to use instead, so tests can make a workspace without touching the
@@ -198,7 +224,7 @@ internal abstract class ConfigFile
         {
             if (File.Exists(Path)) return;
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-            File.WriteAllText(Path, _defaultText.ReplaceLineEndings("\r\n"));
+            ConfigText.Write(Path, _defaultText.ReplaceLineEndings("\r\n"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

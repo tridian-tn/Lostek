@@ -60,7 +60,7 @@ The toolbar has **Open**, **Follow tail** and **Wrap** (ticked while they're on,
 
 ## Settings, highlight rules and saved searches
 
-All three are plain text files: `settings.txt`, `highlight.txt` and `searches.txt`. They live beside `Lostek.exe` if any of them is there (a portable copy), and otherwise in `%APPDATA%\Lostek`, where they're created with the defaults on first run. A line that can't be read keeps its default, and the title bar says how many there are.
+All three are plain text files: `settings.txt`, `highlight.txt` and `searches.txt`. They live beside `Lostek.exe` if any of them is there and starts with Lostek's own heading, such as `# Lostek settings`, as the portable zip's do (a portable copy), and otherwise in `%APPDATA%\Lostek`, where they're created with the defaults on first run. A line that can't be read keeps its default, and the title bar says how many there are.
 
 **File → Export settings** puts all three in one file, to share them or carry them to another PC, and **File → Import settings** reads one back. Importing asks first, and keeps the files it replaces beside them as `.bak`.
 
@@ -123,6 +123,6 @@ The second builds both release artefacts into `artifacts/`. It needs the .NET 10
 
 ## Release
 
-Push a tag such as `v0.1.0`. CI builds and tests it, packages both artefacts stamped with that version, and attaches them to a **draft** release for that tag. They're unsigned, so look them over, then publish the draft.
+Push a tag such as `v0.1.0`. CI builds and tests it, packages both artefacts stamped with that version, and attaches them to a **draft** release for that tag. They're unsigned, so look them over, then publish the draft. `SHA256SUMS.txt` beside them gives each one's SHA-256, to check a download against.
 
 The icon is a placeholder, drawn by `tools/make-icon.ps1`.

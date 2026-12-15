@@ -55,6 +55,85 @@ public class ConfigTextTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Write_PutsTheNewTextInPlace_AndLeavesNothingBeside()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string path = Path.Combine(folder, "settings.txt");
+            File.WriteAllText(path, "wrap = off\n");
+
+            ConfigText.Write(path, "wrap = on\n");
+
+            Assert.Equal("wrap = on\n", File.ReadAllText(path));
+            Assert.Equal(["settings.txt"], Directory.GetFiles(folder).Select(Path.GetFileName));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Write_LeavesTheOldFileAsItWas_WhenItCantPutTheNewOneInPlace()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        string path = Path.Combine(folder, "settings.txt");
+        try
+        {
+            File.WriteAllText(path, "wrap = off\n");
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+
+            Assert.Throws<UnauthorizedAccessException>(() => ConfigText.Write(path, "wrap = on\n"));
+
+            Assert.Equal("wrap = off\n", File.ReadAllText(path));
+            Assert.Equal(["settings.txt"], Directory.GetFiles(folder).Select(Path.GetFileName));
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Write_KeepsAnsi_UnlessTheTextWontFitInIt()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            ConfigText.Write(path, "café", Encoding.Latin1);
+            Assert.Equal(Encoding.Latin1.GetBytes("café"), File.ReadAllBytes(path));
+
+            // Chinese can't be ANSI, so the file goes over to UTF-8 rather than losing it to question marks.
+            ConfigText.Write(path, "café 错误", Encoding.Latin1);
+            Assert.Equal(Encoding.UTF8.GetBytes("café 错误"), File.ReadAllBytes(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void APortableCopy_IsKnownByLosteksOwnHeading_NotJustAFileName()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "settings.txt"), "[General]\ntheme=dark\n");
+            Assert.False(ConfigFile.IsPortable(folder));
+
+            File.WriteAllText(Path.Combine(folder, "highlight.txt"), "# Lostek highlight rules\n");
+            Assert.True(ConfigFile.IsPortable(folder));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }
 
 // Points the config folder elsewhere, so it can't run alongside the other classes that do.

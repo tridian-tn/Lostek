@@ -88,6 +88,11 @@ internal sealed unsafe class LogFile : IDisposable
     // replaced or cut short, so the two split lines the same way.
     private bool? _givenLineEnd;
 
+    // The start of the text, once there's this much of it, to tell when the file's been cut back
+    // and written again between two looks, which its length alone can't always show.
+    private const int HeadSize = 256;
+    private byte[]? _head;
+
     /// <summary>
     /// Opens the file without locking it, so whoever's writing it can keep writing, rename it or delete it.
     /// </summary>
@@ -164,7 +169,12 @@ internal sealed unsafe class LogFile : IDisposable
     public long Refresh()
     {
         long raw = RandomAccess.GetLength(_handle);
-        if (raw < Length) _givenLineEnd = null;
+        if (raw < Length)
+        {
+            _givenLineEnd = null;
+            _head = null;
+        }
+
         if (!_encodingKnown || raw < Length) DetectEncoding(raw);
 
         if (raw != _rawLength)
@@ -181,14 +191,17 @@ internal sealed unsafe class LogFile : IDisposable
 
         // From the text, now its end is known: not from any nulls after it.
         if (!_lineEndKnown) DetectLineEnd();
+        if (_head is null && Length >= HeadSize) _head = _scan.AsSpan(0, RandomAccess.Read(_handle, _scan.AsSpan(0, HeadSize), 0)).ToArray();
         return Length;
     }
 
     /// <summary>
     /// Checks whether the path now names a different file from the one that's open, which is
-    /// what log rotation looks like from here, and switches to the new one if so.
+    /// what log rotation looks like from here, and switches to the new one if so. A file that's
+    /// been cut back and written again since the last look, as copytruncate rotation does, is
+    /// read afresh too: under a busy writer it can be past its old length by the next look.
     /// </summary>
-    /// <returns>True if it switched files</returns>
+    /// <returns>True if it switched files, or the text starts again</returns>
     public bool ReopenIfReplaced()
     {
         SafeFileHandle fresh;
@@ -207,14 +220,18 @@ internal sealed unsafe class LogFile : IDisposable
         if (SameFile(_handle, fresh))
         {
             fresh.Dispose();
-            return false;
+            if (!Rewritten()) return false;
+        }
+        else
+        {
+            _handle.Dispose();
+            _handle = fresh;
         }
 
-        _handle.Dispose();
-        _handle = fresh;
         _rawLength = -1;
         _encodingKnown = false;
         _givenLineEnd = null;
+        _head = null;
         Length = 0;
         Refresh();
         return true;
@@ -287,7 +304,7 @@ internal sealed unsafe class LogFile : IDisposable
         int found = 0;
         while (position < limit)
         {
-            int read = Read(position, _scan.AsSpan(0, (int)Math.Min(ChunkSize, limit - position)));
+            int read = ReadOrNothing(position, _scan.AsSpan(0, (int)Math.Min(ChunkSize, limit - position)));
             if (read == 0) break;
 
             var span = _scan.AsSpan(0, read);
@@ -323,12 +340,32 @@ internal sealed unsafe class LogFile : IDisposable
         // A trailing newline ends the last line; it doesn't start an empty one after it.
         Span<byte> last = stackalloc byte[2];
         int unit = UnitSize;
-        if (Read(end - unit, last[..unit]) == unit && IndexOfNewline(last[..unit]) == 0) end -= unit;
+        if (ReadOrNothing(end - unit, last[..unit]) == unit && IndexOfNewline(last[..unit]) == 0) end -= unit;
 
         return WalkBack(end, count);
     }
 
     public void Dispose() => _handle.Dispose();
+
+    /// <summary>
+    /// Reads bytes for finding lines, as scrolling does: if the file can't be read just now, as
+    /// when a network share's gone, it's as if there was nothing there, and the view stays put
+    /// rather than the error ending the app.
+    /// </summary>
+    /// <param name="offset">Where to start reading</param>
+    /// <param name="buffer">Where to put the bytes</param>
+    /// <returns>The number of bytes read; 0 if they couldn't be</returns>
+    private int ReadOrNothing(long offset, Span<byte> buffer)
+    {
+        try
+        {
+            return Read(offset, buffer);
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
+    }
 
     private byte NewlineByte => CarriageReturnLines ? (byte)'\r' : (byte)'\n';
 
@@ -360,7 +397,7 @@ internal sealed unsafe class LogFile : IDisposable
         {
             int size = (int)Math.Min(ChunkSize, end - limit);
             long start = end - size;
-            var span = _scan.AsSpan(0, Read(start, _scan.AsSpan(0, size)));
+            var span = _scan.AsSpan(0, ReadOrNothing(start, _scan.AsSpan(0, size)));
 
             int index;
             while ((index = LastIndexOfNewline(span)) >= 0)
@@ -533,11 +570,31 @@ internal sealed unsafe class LogFile : IDisposable
     private static SafeFileHandle Open(string path) =>
         File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
+    /// <summary>
+    /// Says whether the start of the text isn't what it was when there was first enough of it.
+    /// </summary>
+    private bool Rewritten()
+    {
+        if (_head is null) return false;
+
+        Span<byte> now = stackalloc byte[HeadSize];
+        try
+        {
+            return !now[..RandomAccess.Read(_handle, now, 0)].SequenceEqual(_head);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
     private static bool SameFile(SafeFileHandle a, SafeFileHandle b)
     {
+        // Some network drives can't say; then it's taken as the same file, rather than every look
+        // seeming to find a new one and starting the view again.
         BY_HANDLE_FILE_INFORMATION x, y;
-        if (GetFileInformationByHandle(a.DangerousGetHandle(), &x) == 0) return false;
-        if (GetFileInformationByHandle(b.DangerousGetHandle(), &y) == 0) return false;
+        if (GetFileInformationByHandle(a.DangerousGetHandle(), &x) == 0) return true;
+        if (GetFileInformationByHandle(b.DangerousGetHandle(), &y) == 0) return true;
 
         return x.dwVolumeSerialNumber == y.dwVolumeSerialNumber
             && x.nFileIndexHigh == y.nFileIndexHigh

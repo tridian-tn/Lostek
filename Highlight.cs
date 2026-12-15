@@ -27,7 +27,8 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
     /// </summary>
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(20);
 
-    // Regexes already made, by pattern and whether case matters; null for a broken pattern.
+    // Regexes already made, by pattern and whether case matters; null for a broken pattern, or one
+    // that's run out of time on a line.
     private static readonly Dictionary<(string Pattern, bool MatchCase), Regex?> Made = [];
     private static readonly Lock MadeLock = new();
 
@@ -55,6 +56,9 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
         }
         catch (RegexMatchTimeoutException)
         {
+            // Every line on screen is matched at each redraw, so a pattern that's run out of time
+            // once would hold up every one after: from now on, it colours nothing.
+            lock (MadeLock) Made[(Needle, MatchCase)] = null;
             return false;
         }
     }
@@ -412,7 +416,7 @@ internal sealed class HighlightRules : ConfigFile
 
             var (text, encoding) = read.Value;
             string newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
-            File.WriteAllText(Path, document.Format(newline), encoding);
+            ConfigText.Write(Path, document.Format(newline), encoding);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

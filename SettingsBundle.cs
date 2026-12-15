@@ -74,7 +74,7 @@ internal static class SettingsBundle
             {
                 string path = Path.Combine(folder, name);
                 if (File.Exists(path)) File.Copy(path, path + ".bak", overwrite: true);
-                File.WriteAllText(path, text);
+                ConfigText.Write(path, text);
             }
 
             return null;

@@ -486,7 +486,7 @@ internal static unsafe class MainWindow
         var files = ConfigFiles.Select(config => (Path.GetFileName(config.Path), config.CurrentText()));
         try
         {
-            File.WriteAllText(path, SettingsBundle.Format(files, DateTime.Now));
+            ConfigText.Write(path, SettingsBundle.Format(files, DateTime.Now));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -591,6 +591,19 @@ internal static unsafe class MainWindow
 
     [UnmanagedCallersOnly]
     private static nint FrameProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        try
+        {
+            return OnFrameMessage(hwnd, msg, wParam, lParam);
+        }
+        catch (Exception e)
+        {
+            Unexpected.Report(e);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+    }
+
+    private static nint OnFrameMessage(nint hwnd, uint msg, nint wParam, nint lParam)
     {
         // Another Lostek asking which settings this one's on, to hand it files; registered at
         // run time, so it can't be a case.
@@ -859,6 +872,19 @@ internal static unsafe class MainWindow
 
     [UnmanagedCallersOnly]
     private static nint ViewProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        try
+        {
+            return OnViewMessage(hwnd, msg, wParam, lParam);
+        }
+        catch (Exception e)
+        {
+            Unexpected.Report(e);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+    }
+
+    private static nint OnViewMessage(nint hwnd, uint msg, nint wParam, nint lParam)
     {
         switch (msg)
         {

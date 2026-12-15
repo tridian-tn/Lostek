@@ -255,7 +255,7 @@ public sealed class FilterTests : IDisposable
         state = WaitFor(filter, s => s.Rows == 2);
 
         var rows = new FilterHit[2];
-        filter.CopyRows(0, rows);
+        filter.CopyRows(0, rows, out _);
         Assert.Equal((0L, 0L), (rows[0].Line, rows[0].Arrived));
         Assert.Equal(2, rows[1].Line);
         Assert.True(new DateTime(rows[1].Arrived) >= before.AddSeconds(-1));
@@ -284,10 +284,11 @@ public sealed class FilterTests : IDisposable
 
         var state = WaitFor(filter, s => s.CaughtUp);
         var rows = new FilterHit[10];
-        filter.CopyRows(0, rows);
+        filter.CopyRows(0, rows, out long from);
 
+        // The first forty were dropped, so copying from the first ever starts at the earliest kept.
         Assert.Equal((10, 40L, 49L), (state.Rows, state.Dropped, state.LastLine));
-        Assert.Equal(40, rows[0].Line);
+        Assert.Equal((40L, 40L), (from, rows[0].Line));
     }
 
     [Fact]

@@ -507,6 +507,19 @@ internal static unsafe class FindBar
     [UnmanagedCallersOnly]
     private static nint EditProc(nint hwnd, uint msg, nint wParam, nint lParam)
     {
+        try
+        {
+            return OnEditMessage(hwnd, msg, wParam, lParam);
+        }
+        catch (Exception e)
+        {
+            Unexpected.Report(e);
+            return CallWindowProcW(_editProc, hwnd, msg, wParam, lParam);
+        }
+    }
+
+    private static nint OnEditMessage(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
         bool shift = GetKeyState(VK_SHIFT) < 0;
         bool control = GetKeyState(VK_CONTROL) < 0;
         switch (msg)

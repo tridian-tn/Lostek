@@ -96,6 +96,41 @@ internal static class ConfigText
         return null;
     }
 
+    /// <summary>
+    /// Writes a file's text in one go: to a file beside it first, which then takes its place, so a
+    /// crash or a full disk part way through leaves the old file as it was rather than cut short.
+    /// </summary>
+    /// <param name="path">The file</param>
+    /// <param name="text">Its text</param>
+    /// <param name="encoding">The encoding to write it in; null for UTF-8. ANSI that can't hold
+    /// every character, such as a rule added in Chinese to a file saved in ANSI, is written as
+    /// UTF-8 instead, rather than losing them to question marks</param>
+    /// <exception cref="IOException">The file can't be written</exception>
+    /// <exception cref="UnauthorizedAccessException">The file can't be written</exception>
+    public static void Write(string path, string text, Encoding? encoding = null)
+    {
+        if (encoding?.CodePage == Encoding.Latin1.CodePage && text.AsSpan().ContainsAnyExceptInRange('\0', '\u00FF')) encoding = null;
+
+        string temporary = path + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, text, encoding ?? new UTF8Encoding(false));
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // What went wrong is what's reported, not anything that goes wrong tidying up after it.
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception tidying) when (tidying is IOException or UnauthorizedAccessException)
+            {
+            }
+
+            throw;
+        }
+    }
 }
 
 /// <summary>

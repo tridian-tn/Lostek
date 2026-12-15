@@ -62,6 +62,15 @@ internal abstract class Matcher
     public bool IsIn(ReadOnlySpan<char> line) => Next(line, 0, out _, out _);
 
     /// <summary>
+    /// Says whether there's a match anywhere in a line, for keeping lines out. A regex that runs
+    /// out of time on the line counts as matching, so a line it can't settle is kept out rather
+    /// than let through.
+    /// </summary>
+    /// <param name="line">The line's text</param>
+    /// <returns>Whether there's one, or might be</returns>
+    public virtual bool KeepsOut(ReadOnlySpan<char> line) => IsIn(line);
+
+    /// <summary>
     /// Says what's wrong with a regex, and where, in words.
     /// </summary>
     /// <param name="e">Why the regex couldn't be made</param>
@@ -130,8 +139,9 @@ internal abstract class Matcher
         int from = 0;
         while (from < before && Next(line, from, out int s, out int l) && s < before)
         {
+            // On past the whole match, as Next goes, so a regex doesn't stop inside one.
             (start, length, found) = (s, l, true);
-            from = s + 1;
+            from = s + Math.Max(l, 1);
         }
 
         return found;
@@ -183,6 +193,16 @@ internal abstract class Matcher
 
             return found;
         }
+
+        public override bool KeepsOut(ReadOnlySpan<char> line)
+        {
+            foreach (var matcher in matchers)
+            {
+                if (matcher.KeepsOut(line)) return true;
+            }
+
+            return false;
+        }
     }
 
     private sealed class TextMatcher(string text, StringComparison comparison) : Matcher
@@ -230,21 +250,44 @@ internal abstract class Matcher
 
         public override bool Next(ReadOnlySpan<char> line, int from, out int start, out int length)
         {
-            start = length = 0;
-            if (from > line.Length) return false;
-
             try
             {
-                foreach (var match in regex.EnumerateMatches(line, from))
-                {
-                    if (match.Length == 0) continue;
-                    (start, length) = (match.Index, match.Length);
-                    return true;
-                }
+                return Find(line, from, out start, out length);
             }
             catch (RegexMatchTimeoutException)
             {
                 // Taken as no match on this line; the search carries on with the next.
+                start = length = 0;
+                return false;
+            }
+        }
+
+        public override bool KeepsOut(ReadOnlySpan<char> line)
+        {
+            try
+            {
+                return Find(line, 0, out _, out _);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Finds the first match, of something rather than nothing, at or after a point.
+        /// </summary>
+        /// <exception cref="RegexMatchTimeoutException">The regex ran out of time on the line</exception>
+        private bool Find(ReadOnlySpan<char> line, int from, out int start, out int length)
+        {
+            start = length = 0;
+            if (from > line.Length) return false;
+
+            foreach (var match in regex.EnumerateMatches(line, from))
+            {
+                if (match.Length == 0) continue;
+                (start, length) = (match.Index, match.Length);
+                return true;
             }
 
             return false;
