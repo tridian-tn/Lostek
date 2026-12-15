@@ -45,6 +45,10 @@ DisableDirPage=auto
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 
+; Tells Explorer the file associations changed, on install and uninstall, so "Open with Lostek" comes
+; and goes without a sign-out.
+ChangesAssociations=yes
+
 ; Lostek is often left open on a log, so an upgrade usually finds it running. Restart Manager asks
 ; it to close (it's an ordinary window, so it just goes) rather than leaving files in use.
 CloseApplications=yes
@@ -64,6 +68,31 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
+Name: "openwith"; Description: "Add ""Open with &Lostek"" to Explorer's right-click menu"; GroupDescription: "Explorer:"
+
+[Registry]
+; All under HKCU\Software\Classes, so it's this user's alone and needs no elevation. Each key is
+; Lostek's own, so uninsdeletekey takes the whole of it away on uninstall.
+
+; "Open with Lostek" on every file's right-click menu. On Windows 11 it's under "Show more options":
+; the newer menu only lists packaged apps' commands. Selecting several files runs one Lostek per file,
+; and single instance gathers them into the one window.
+Root: HKCU; Subkey: "Software\Classes\*\shell\Lostek"; ValueType: string; ValueName: ""; ValueData: "Open with &Lostek"; Flags: uninsdeletekey; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\*\shell\Lostek"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExe}"",0"; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\*\shell\Lostek\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: openwith
+
+; Lists Lostek, by name, in Explorer's "Open with" for .log and .txt files, which is in Windows 11's
+; newer menu too, and lets it be picked for any other file with "Choose another app".
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"; Flags: uninsdeletekey; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".log"; ValueData: ""; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".txt"; ValueData: ""; Tasks: openwith
+
+; Unticked on an upgrade, the keys an earlier install added go now rather than at uninstall. Only
+; if they run this copy: Windows writes the Applications key itself when a portable Lostek is picked
+; with "Choose another app", and that one isn't ours to take away.
+Root: HKCU; Subkey: "Software\Classes\*\shell\Lostek"; ValueType: none; Flags: deletekey; Tasks: not openwith; Check: RunsThisCopy('Software\Classes\*\shell\Lostek\command')
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}"; ValueType: none; Flags: deletekey; Tasks: not openwith; Check: RunsThisCopy('Software\Classes\Applications\{#AppExe}\shell\open\command')
 
 [Files]
 Source: "{#PublishDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -76,6 +105,15 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+
+{ Whether the command under Subkey runs the Lostek.exe this installs, rather than another copy. }
+function RunsThisCopy(Subkey: String): Boolean;
+var
+  Command: String;
+begin
+  Result := RegQueryStringValue(HKCU, Subkey, '', Command) and
+    (Pos(LowerCase(ExpandConstant('"{app}\{#AppExe}"')), LowerCase(Command)) = 1);
+end;
 
 { Whether to delete the user's settings, highlight rules, saved searches and saved tabs.
 

@@ -15,6 +15,21 @@ From the [releases page](https://github.com/tridian-tn/Lostek/releases), either:
 
 Neither needs .NET installed.
 
+The installer also offers **Open with Lostek** on every file's right-click menu in Explorer (on Windows 11, under **Show more options**), and lists Lostek under **Open with** for `.log` and `.txt` files. Untick it at install time if you'd rather not. Uninstalling takes it away again. It's for this user alone, like the rest of the install. The portable zip doesn't touch the registry at all.
+
+To take it away and keep Lostek, run the installer again and untick it, which removes both. Or remove either one by hand, from PowerShell:
+
+- **Open with Lostek** on the right-click menu:
+  ```powershell
+  reg delete "HKCU\Software\Classes\*\shell\Lostek" /f
+  ```
+- Lostek under **Open with**:
+  ```powershell
+  reg delete "HKCU\Software\Classes\Applications\Lostek.exe" /f
+  ```
+
+Removed by hand, they come back if a later version is installed with the box ticked, so untick it then.
+
 ## Use
 
 `Lostek.exe <file> [<file> ...]`, drag files onto the window, or press Ctrl+O. Each file opens in a tab of its own; opening one that's already open just switches to it.
