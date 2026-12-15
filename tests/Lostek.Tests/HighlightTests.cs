@@ -9,6 +9,10 @@ public class HighlightTests
 
         Assert.False(rule.Matches(new string('x', 40) + "!"));
         Assert.False(rule.Matches("xy"));
+
+        // The regexes made are let go of after a few hundred, as typing patterns makes one a key.
+        for (int i = 0; i < 300; i++) new HighlightRule($"other {i}", null, null, IsRegex: true).Matches("line");
+        Assert.False(rule.Matches("xy"));
     }
 
     [Fact]

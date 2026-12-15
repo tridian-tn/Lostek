@@ -111,7 +111,8 @@ internal static class ConfigText
     {
         if (encoding?.CodePage == Encoding.Latin1.CodePage && text.AsSpan().ContainsAnyExceptInRange('\0', '\u00FF')) encoding = null;
 
-        string temporary = path + ".tmp";
+        // One of this process's own, so another Lostek saving the same file can't write over it.
+        string temporary = $"{path}.{Environment.ProcessId}.tmp";
         try
         {
             File.WriteAllText(temporary, text, encoding ?? new UTF8Encoding(false));

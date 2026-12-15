@@ -1043,7 +1043,16 @@ internal static unsafe class FilterPane
 
         int visible = VisibleRows + 1;
         if (_rows.Length < visible) _rows = new FilterHit[visible];
-        int count = CopyRows(TopIndex, _rows.AsSpan(0, visible));
+        int count = CopyRows(TopIndex, _rows.AsSpan(0, visible), exactly: true);
+        if (count == 0 && _sorted is null && TopIndex < RowCount)
+        {
+            // The filter's dropped the top rows since the pane last looked: catch up first, so the
+            // rows drawn are the ones a click picks.
+            _state = _filter.State();
+            ClampTop();
+            UpdateScrollBar();
+            count = CopyRows(TopIndex, _rows.AsSpan(0, visible));
+        }
 
         nint oldFont = SelectObject(dc, _workspace.Font);
         if (_measuredFont != _workspace.Font)

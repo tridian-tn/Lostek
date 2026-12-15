@@ -180,7 +180,11 @@ internal sealed class Filter : IDisposable
         lock (_lock)
         {
             from = Math.Max(first, _results.Dropped);
-            int start = (int)Math.Min(from - _results.Dropped, _results.Count);
+
+            // Past the last, as asked for by a pane that hasn't yet seen the file cut short.
+            if (from - _results.Dropped > _results.Count) return 0;
+
+            int start = (int)(from - _results.Dropped);
             int copied = 0;
             for (int i = start; i < _results.Count && copied < into.Length; i++) into[copied++] = _results[i];
             if (_partial is { } partial && copied < into.Length && start + copied == _results.Count) into[copied++] = partial;

@@ -27,10 +27,13 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
     /// </summary>
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(20);
 
-    // Regexes already made, by pattern and whether case matters; null for a broken pattern, or one
-    // that's run out of time on a line.
+    // Regexes already made, by pattern and whether case matters; null for a broken pattern.
     private static readonly Dictionary<(string Pattern, bool MatchCase), Regex?> Made = [];
     private static readonly Lock MadeLock = new();
+
+    // Patterns that have run out of time on a line, by whether case matters and the pattern, kept
+    // apart from those made so they stay out when that's cleared.
+    private static readonly HashSet<string> TimedOut = [];
 
     /// <summary>
     /// Gets how the rule's lines are drawn, for picking the font.
@@ -50,6 +53,11 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
 
         // A broken pattern, or one that takes too long, colours nothing, inverted or not.
         if (RegexFor(Needle, MatchCase) is not { } regex) return false;
+        lock (MadeLock)
+        {
+            if (TimedOut.Count > 0 && TimedOut.Contains(TimedOutKey)) return false;
+        }
+
         try
         {
             return regex.IsMatch(line) != Invert;
@@ -58,10 +66,15 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
         {
             // Every line on screen is matched at each redraw, so a pattern that's run out of time
             // once would hold up every one after: from now on, it colours nothing.
-            lock (MadeLock) Made[(Needle, MatchCase)] = null;
+            lock (MadeLock) TimedOut.Add(TimedOutKey);
             return false;
         }
     }
+
+    /// <summary>
+    /// Gets what the rule's pattern is kept as once it's run out of time.
+    /// </summary>
+    private string TimedOutKey => (MatchCase ? "1" : "0") + Needle;
 
     /// <summary>
     /// Gets what's wrong with the rule's regular expression, in words; null if it's not one, or

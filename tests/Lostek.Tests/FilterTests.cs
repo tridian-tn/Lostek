@@ -269,11 +269,14 @@ public sealed class FilterTests : IDisposable
         using var filter = new Filter(_path, LineFilter.For(Matcher.Create("error", false, false, out _)!, exclude: false), changed: () => { });
         WaitFor(filter, s => s.Rows == 3);
 
-        File.WriteAllText(_path, "error\n");
+        File.WriteAllText(_path, "error");
         filter.Wake();
         var state = WaitFor(filter, s => s.Rows == 1);
 
+        // A pane that hasn't caught up yet may still ask for a row that's gone, which isn't the
+        // last line, still being written, at the end.
         Assert.Equal(0, state.LastLine);
+        Assert.Equal(0, filter.CopyRows(2, new FilterHit[1], out _));
     }
 
     [Fact]

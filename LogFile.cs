@@ -304,7 +304,7 @@ internal sealed unsafe class LogFile : IDisposable
         int found = 0;
         while (position < limit)
         {
-            int read = ReadOrNothing(position, _scan.AsSpan(0, (int)Math.Min(ChunkSize, limit - position)));
+            int read = Read(position, _scan.AsSpan(0, (int)Math.Min(ChunkSize, limit - position)));
             if (read == 0) break;
 
             var span = _scan.AsSpan(0, read);
@@ -340,32 +340,12 @@ internal sealed unsafe class LogFile : IDisposable
         // A trailing newline ends the last line; it doesn't start an empty one after it.
         Span<byte> last = stackalloc byte[2];
         int unit = UnitSize;
-        if (ReadOrNothing(end - unit, last[..unit]) == unit && IndexOfNewline(last[..unit]) == 0) end -= unit;
+        if (Read(end - unit, last[..unit]) == unit && IndexOfNewline(last[..unit]) == 0) end -= unit;
 
         return WalkBack(end, count);
     }
 
     public void Dispose() => _handle.Dispose();
-
-    /// <summary>
-    /// Reads bytes for finding lines, as scrolling does: if the file can't be read just now, as
-    /// when a network share's gone, it's as if there was nothing there, and the view stays put
-    /// rather than the error ending the app.
-    /// </summary>
-    /// <param name="offset">Where to start reading</param>
-    /// <param name="buffer">Where to put the bytes</param>
-    /// <returns>The number of bytes read; 0 if they couldn't be</returns>
-    private int ReadOrNothing(long offset, Span<byte> buffer)
-    {
-        try
-        {
-            return Read(offset, buffer);
-        }
-        catch (IOException)
-        {
-            return 0;
-        }
-    }
 
     private byte NewlineByte => CarriageReturnLines ? (byte)'\r' : (byte)'\n';
 
@@ -397,7 +377,7 @@ internal sealed unsafe class LogFile : IDisposable
         {
             int size = (int)Math.Min(ChunkSize, end - limit);
             long start = end - size;
-            var span = _scan.AsSpan(0, ReadOrNothing(start, _scan.AsSpan(0, size)));
+            var span = _scan.AsSpan(0, Read(start, _scan.AsSpan(0, size)));
 
             int index;
             while ((index = LastIndexOfNewline(span)) >= 0)
