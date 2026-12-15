@@ -913,19 +913,25 @@ internal static unsafe class FilterPane
         nint dc = CreateCompatibleDC(screen);
         nint bitmap = CreateCompatibleBitmap(screen, width, height);
         nint oldBitmap = SelectObject(dc, bitmap);
+        try
+        {
+            DrawHeader(dc, width);
+            int y = DrawRows(dc, width);
+            if (y < height) Chrome.Fill(dc, 0, y, width, height, ViewBack);
 
-        DrawHeader(dc, width);
-        int y = DrawRows(dc, width);
-        if (y < height) Chrome.Fill(dc, 0, y, width, height, ViewBack);
+            // After the rows, which widen the columns to fit what they show.
+            DrawHeadings(dc, width);
 
-        // After the rows, which widen the columns to fit what they show.
-        DrawHeadings(dc, width);
-
-        BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
-        SelectObject(dc, oldBitmap);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        EndPaint(hwnd, &ps);
+            BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
+        }
+        finally
+        {
+            // Even if drawing failed, so nothing's leaked and the pane isn't left asking to be painted.
+            SelectObject(dc, oldBitmap);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            EndPaint(hwnd, &ps);
+        }
     }
 
     private static void DrawHeader(nint dc, int width)
@@ -1047,11 +1053,12 @@ internal static unsafe class FilterPane
         if (count == 0 && _sorted is null && TopIndex < RowCount)
         {
             // The filter's dropped the top rows since the pane last looked: catch up first, so the
-            // rows drawn are the ones a click picks.
+            // rows drawn are the ones a click picks. If it's dropped more even since, nothing's
+            // drawn until the next change it posts, which is on its way.
             _state = _filter.State();
             ClampTop();
             UpdateScrollBar();
-            count = CopyRows(TopIndex, _rows.AsSpan(0, visible));
+            count = CopyRows(TopIndex, _rows.AsSpan(0, visible), exactly: true);
         }
 
         nint oldFont = SelectObject(dc, _workspace.Font);
