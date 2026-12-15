@@ -624,24 +624,25 @@ internal sealed unsafe class LogView : IDisposable
     /// <param name="dc">Where to draw, with the font selected</param>
     /// <param name="y">Where the row goes</param>
     /// <param name="lineStart">The line's start</param>
+    /// <param name="bytes">The line's bytes, as <see cref="LineBytes"/> reads them</param>
     /// <param name="matcher">What to mark matches of, if anything</param>
-    public void DrawRow(nint dc, int y, long lineStart, Matcher? matcher)
-    {
-        int read;
-        try
-        {
-            read = _file.Read(lineStart, _workspace.View.AsSpan(0, Workspace.MaxLineBytes + 4));
-        }
-        catch (IOException)
-        {
-            read = 0;
-        }
-
-        var bytes = _workspace.View.AsSpan(0, read);
-        int newline = _file.IndexOfNewline(bytes);
-        if (newline >= 0) bytes = bytes[..newline];
+    public void DrawRow(nint dc, int y, long lineStart, ReadOnlySpan<byte> bytes, Matcher? matcher) =>
         DrawLine(dc, y, Margin, bytes, 0, lineStart, wrap: false, matcher, showSelection: false, out _);
-    }
+
+    /// <summary>
+    /// Reads one line's bytes, cut short past the longest the view shows, so the filter pane can
+    /// work out its capture groups and draw it from the one read.
+    /// </summary>
+    /// <param name="lineStart">The line's start</param>
+    /// <returns>A copy of the bytes, without the line ending; empty if they can't be read</returns>
+    public byte[] LineBytes(long lineStart) => ReadLine(lineStart).ToArray();
+
+    /// <summary>
+    /// Decodes a line's bytes, as <see cref="LineBytes"/> reads them.
+    /// </summary>
+    /// <param name="bytes">The bytes</param>
+    /// <returns>The text</returns>
+    public string TextOf(ReadOnlySpan<byte> bytes) => new string(Decode(bytes));
 
     /// <summary>
     /// Scrolls while a selection's being dragged past the edge of the view.
@@ -841,7 +842,14 @@ internal sealed unsafe class LogView : IDisposable
     /// </summary>
     /// <param name="lineStart">The line's start</param>
     /// <returns>The text, without its line ending; empty if it can't be read</returns>
-    public string LineText(long lineStart)
+    public string LineText(long lineStart) => new string(Decode(ReadLine(lineStart)));
+
+    /// <summary>
+    /// Reads one line's bytes into the shared view buffer, cut short past the longest the view shows.
+    /// </summary>
+    /// <param name="lineStart">The line's start</param>
+    /// <returns>The bytes, without the line ending, until the buffer's next used; empty if they can't be read</returns>
+    private ReadOnlySpan<byte> ReadLine(long lineStart)
     {
         int read;
         try
@@ -850,13 +858,12 @@ internal sealed unsafe class LogView : IDisposable
         }
         catch (IOException)
         {
-            return "";
+            return [];
         }
 
         var bytes = _workspace.View.AsSpan(0, read);
         int newline = _file.IndexOfNewline(bytes);
-        if (newline >= 0) bytes = bytes[..newline];
-        return new string(Decode(bytes));
+        return newline >= 0 ? bytes[..newline] : bytes;
     }
 
     /// <summary>

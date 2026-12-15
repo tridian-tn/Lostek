@@ -439,7 +439,8 @@ internal static unsafe class MainWindow
     /// <summary>
     /// Saves the filter pane's lines to a file, picked with the Save dialog: the chosen rows if a
     /// run of them is chosen, and all of them otherwise. The dialog's file type says how: just the
-    /// lines, or a tab-separated table with each line's number and arrival time.
+    /// lines, or a tab-separated table with each line's number, arrival time and what any capture
+    /// groups caught.
     /// </summary>
     public static void ExportFilterResults()
     {
@@ -461,7 +462,7 @@ internal static unsafe class MainWindow
         {
             // The table gets a byte-order mark, so a spreadsheet reads anything beyond ASCII properly.
             using var writer = new StreamWriter(pick.Path, append: false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: pick.Table));
-            FilterExport.Write(writer, rows.Hits, tab.LineText, pick.Table);
+            FilterExport.Write(writer, rows.Hits, tab.LineText, pick.Table, rows.Columns);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

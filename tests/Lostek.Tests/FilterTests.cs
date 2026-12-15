@@ -329,6 +329,27 @@ public class FilterExportTests
         Assert.Equal("Line\tArrived\tText\r\n1\t\tfirst\tline\r\n4\t2026-12-10 17:38:33\tsecond\r\n", writer.ToString());
     }
 
+    [Fact]
+    public void Write_ATable_WithACellForEachCaptureGroup_BeforeTheText()
+    {
+        var lines = new Dictionary<long, string> { [0] = "user=ann took 12 ms", [40] = "user=bob\tx took 7 ms" };
+        var columns = CaptureColumns.For(Matcher.Create(@"user=(?<user>.+) took (\d+)", regex: true, matchCase: false, out _));
+        var writer = new StringWriter();
+        FilterExport.Write(writer, [new FilterHit(0, 0, 0), new FilterHit(40, 1, 0)], offset => lines[offset], table: true, columns);
+
+        Assert.Equal("Line\tArrived\t1\tuser\tText\r\n1\t\t12\tann\tuser=ann took 12 ms\r\n2\t\t7\tbob x\tuser=bob\tx took 7 ms\r\n", writer.ToString());
+    }
+
+    [Fact]
+    public void Write_JustTheLines_LeavesTheCaptureGroupsOut()
+    {
+        var columns = CaptureColumns.For(Matcher.Create(@"(sec)ond", regex: true, matchCase: false, out _));
+        var writer = new StringWriter();
+        FilterExport.Write(writer, [new FilterHit(40, 3, 0)], offset => Lines[offset], table: false, columns);
+
+        Assert.Equal("second\r\n", writer.ToString());
+    }
+
     [Theory]
     [InlineData("app.log", "error", false, "app - error")]
     [InlineData("app.log", "error", true, "app - not error")]
@@ -436,4 +457,117 @@ public class LineFilterTests
     }
 
     private static SavedSearch Search(string pattern, bool exclude = false, bool regex = false) => new(pattern, pattern, false, regex, exclude);
+}
+
+public class CaptureColumnsTests
+{
+    [Fact]
+    public void ARegexsGroups_AreColumns_NamedOrNumbered()
+    {
+        var columns = CaptureColumns.For(Regex(@"(\w+)=(?<value>\d+) in (\d+) ms"))!;
+
+        Assert.Equal(["1", "2", "value"], columns.Names);
+        Assert.Equal(["took", "40", "12"], columns.ValuesIn("took=12 in 40 ms"));
+    }
+
+    [Theory]
+    [InlineData("error")]
+    [InlineData("no groups here")]
+    [InlineData("(?:not captured)")]
+    public void NoGroups_MeansNoColumns(string pattern)
+    {
+        Assert.Null(CaptureColumns.For(Regex(pattern)));
+    }
+
+    [Fact]
+    public void PlainText_OrNothingToMatch_MeansNoColumns()
+    {
+        Assert.Null(CaptureColumns.For(Matcher.Create("(plain text)", regex: false, matchCase: false, out _)));
+        Assert.Null(CaptureColumns.For(null));
+    }
+
+    [Fact]
+    public void AGroupThatCaughtNothing_IsEmpty()
+    {
+        var columns = CaptureColumns.For(Regex(@"took (\d+) ms( slow)?"))!;
+
+        Assert.Equal(["12", ""], columns.ValuesIn("took 12 ms"));
+    }
+
+    [Fact]
+    public void AMatchOfNothing_IsSkipped_AsTheFilterSkipsIt()
+    {
+        var columns = CaptureColumns.For(Regex(@"(\d*)"))!;
+
+        Assert.Equal(["42"], columns.ValuesIn("id 42"));
+    }
+
+    [Fact]
+    public void SeveralSearches_ShareAColumn_ForGroupsOfTheSameName()
+    {
+        var filter = LineFilter.Combine([Search(@"user (?<user>\w+) logged in"), Search(@"(?<user>\w+) logged out after (?<minutes>\d+)")])!;
+        var columns = CaptureColumns.For(filter.Include)!;
+
+        Assert.Equal(["user", "minutes"], columns.Names);
+        Assert.Equal(["ann", ""], columns.ValuesIn("user ann logged in"));
+        Assert.Equal(["bob", "5"], columns.ValuesIn("bob logged out after 5"));
+    }
+
+    [Fact]
+    public void UnnamedGroups_InSeveralSearches_GetColumnsOfTheirOwn_HeadedWithTheSearchsName()
+    {
+        var filter = LineFilter.Combine(
+            [new SavedSearch("Logins", @"user (\w+) logged in", false, true, false), new SavedSearch("Timing", @"took (\d+) ms", false, true, false)])!;
+        var columns = CaptureColumns.For(filter.Include)!;
+
+        Assert.Equal(["Logins 1", "Timing 1"], columns.Names);
+        Assert.Equal(["ann", ""], columns.ValuesIn("user ann logged in"));
+        Assert.Equal(["", "12"], columns.ValuesIn("took 12 ms"));
+    }
+
+    [Fact]
+    public void ASearchWithoutGroups_DoesntCount_TowardsHeadingNumbersWithNames()
+    {
+        var filter = LineFilter.Combine([new SavedSearch("Errors", "error", false, false, false), new SavedSearch("Timing", @"took (\d+) ms", false, true, false)])!;
+
+        Assert.Equal(["1"], CaptureColumns.For(filter.Include)!.Names);
+    }
+
+    [Theory]
+    [InlineData("short", 10, "short")]
+    [InlineData("a\tb\r\nc", 10, "a b  c")]
+    [InlineData("exactly10!", 10, "exactly10!")]
+    [InlineData("eleven char", 10, "eleven ch\u2026")]
+    [InlineData("abcdefgh\U0001F600xyz", 10, "abcdefgh\u2026")]
+    [InlineData("abcdefg\U0001F600xyz", 10, "abcdefg\U0001F600\u2026")]
+    [InlineData("ab", 1, "\u2026")]
+    public void Fit_CutsLongValuesShort_WithoutSplittingACharacter(string value, int most, string expected)
+    {
+        Assert.Equal(expected, CaptureColumns.Fit(value, most));
+    }
+
+    [Fact]
+    public void TheFirstSearchWithGroupsThatMatches_GivesTheValues()
+    {
+        var filter = LineFilter.Combine(
+            [new SavedSearch("plain", "error", false, false, false), Search(@"(?<code>E\d+)"), Search(@"(?<code>\d+)")])!;
+        var columns = CaptureColumns.For(filter.Include)!;
+
+        Assert.Equal(["code"], columns.Names);
+        Assert.Equal(["E42"], columns.ValuesIn("error E42 at 7"));
+        Assert.Equal(["7"], columns.ValuesIn("error at 7"));
+        Assert.Equal([""], columns.ValuesIn("error"));
+    }
+
+    [Fact]
+    public void ExcludedSearches_GiveNoColumns()
+    {
+        var filter = LineFilter.Combine([new SavedSearch("not", @"(\d+)", false, true, Exclude: true)])!;
+
+        Assert.Null(CaptureColumns.For(filter.Include));
+    }
+
+    private static Matcher Regex(string pattern) => Matcher.Create(pattern, regex: true, matchCase: false, out _)!;
+
+    private static SavedSearch Search(string pattern) => new(pattern, pattern, false, true, false);
 }

@@ -28,7 +28,7 @@ internal sealed record LineFilter(Matcher? Include, Matcher? Exclude)
         List<Matcher> include = [], exclude = [];
         foreach (var search in searches)
         {
-            if (Matcher.Create(search.Pattern, search.Regex, search.MatchCase, out _) is { } matcher) (search.Exclude ? exclude : include).Add(matcher);
+            if (Matcher.Create(search.Pattern, search.Regex, search.MatchCase, out _, search.Name) is { } matcher) (search.Exclude ? exclude : include).Add(matcher);
         }
 
         if (include.Count == 0 && exclude.Count == 0) return null;

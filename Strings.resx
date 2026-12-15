@@ -318,7 +318,7 @@ The ones there now are kept beside them as .bak files, in {0}</value>
     <comment>In the Export dialog's list of file types</comment>
   </data>
   <data name="FileTypeTable" xml:space="preserve">
-    <value>Line number, arrival time and line, tab-separated</value>
+    <value>Line number, arrival time, any capture groups and line, tab-separated</value>
     <comment>In the Export dialog's list of file types</comment>
   </data>
   <data name="FileTypeSettings" xml:space="preserve">

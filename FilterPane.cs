@@ -17,9 +17,9 @@ internal enum PaneItem
 /// <summary>
 /// The filter pane under the log: every line of the tab on show that matches the Find bar's
 /// search (or, excluding, every line that doesn't), or, when saved searches are ticked in it, every
-/// line that matches one that includes and none that excludes, with its line number and, for lines that
-/// arrive while it's open, the time they came. Picking a line shows it in the log above, and
-/// Shift picks a run of them to copy.
+/// line that matches one that includes and none that excludes, with its line number, what any capture
+/// groups caught and, for lines that arrive while it's open, the time they came. Picking a line
+/// shows it in the log above, and Shift picks a run of them to copy.
 /// </summary>
 /// <remarks>
 /// It's a window of its own, with its own scroll bar, and its header can be dragged to resize it.
@@ -72,6 +72,17 @@ internal static unsafe class FilterPane
     private static LineFilter? _lines;
     private static SavedSearch[] _filteredBy = [];
 
+    // A column for each capture group in what's being filtered by, if there are any. Each is as
+    // wide as its heading, or as the widest value shown in it so far if that's wider, in pixels;
+    // a value's cut short past a limit, so one long one can't push the lines out of sight.
+    private const int MostColumnChars = 40;
+    private static CaptureColumns? _columns;
+    private static int[] _headingWidths = [];
+    private static int[] _valueWidths = [];
+
+    // The log font the values were measured in, so they're measured afresh when it changes.
+    private static nint _measuredFont;
+
     // The most saved searches the Searches menu lists, and the id of its Untick all.
     private const int MostSearches = 200;
     private const int UntickAllId = MostSearches + 1;
@@ -122,10 +133,16 @@ internal static unsafe class FilterPane
 
     private static int HeaderHeight => Scale(26);
 
-    // The header and two rows: the smallest the pane's drawn.
-    private static int LeastHeight => HeaderHeight + 2 * _workspace.LineHeight;
+    // The headings are in the pane's own font, so their row's height goes with that, not the log's.
+    private static int HeadingHeight => Scale(22);
 
-    private static int VisibleRows => Math.Max(1, (_clientHeight - HeaderHeight) / _workspace.LineHeight);
+    // Where the rows start: under the header, and under the columns' headings when there are any.
+    private static int RowsTop => HeaderHeight + (_columns is null ? 0 : HeadingHeight);
+
+    // The header, any headings and two rows: the smallest the pane's drawn.
+    private static int LeastHeight => RowsTop + 2 * _workspace.LineHeight;
+
+    private static int VisibleRows => Math.Max(1, (_clientHeight - RowsTop) / _workspace.LineHeight);
 
     /// <summary>
     /// Creates the pane's window, hidden, and remembers what it needs from the main window.
@@ -179,6 +196,7 @@ internal static unsafe class FilterPane
         }
 
         _tickPen = CreatePen(PS_SOLID, Math.Max(1, Scale(2)), 0xFFFFFF);
+        MeasureHeadings();
     }
 
     /// <summary>
@@ -437,8 +455,8 @@ internal static unsafe class FilterPane
     /// <returns>The row, counting from the earliest the filter holds; null if there's none there</returns>
     private static long? RowAt(int y)
     {
-        if (y < HeaderHeight) return null;
-        long index = TopIndex + (y - HeaderHeight) / _workspace.LineHeight;
+        if (y < RowsTop) return null;
+        long index = TopIndex + (y - RowsTop) / _workspace.LineHeight;
         return index < _state.Rows ? index : null;
     }
 
@@ -605,6 +623,13 @@ internal static unsafe class FilterPane
 
         _lines = CurrentLines();
         _filteredBy = [.. Ticked.Searches];
+
+        // The headings take a row, so the pane's laid out again when they come or go.
+        bool hadColumns = _columns is not null;
+        _columns = CaptureColumns.For(_lines?.Include);
+        _valueWidths = new int[_columns?.Names.Length ?? 0];
+        MeasureHeadings();
+        if (hadColumns != (_columns is not null)) _relayout();
         if (_lines is { } lines && _active() is { } tab)
         {
             nint hwnd = _hwnd;
@@ -771,6 +796,9 @@ internal static unsafe class FilterPane
         int y = DrawRows(dc, width);
         if (y < height) Chrome.Fill(dc, 0, y, width, height, ViewBack);
 
+        // After the rows, which widen the columns to fit what they show.
+        DrawHeadings(dc, width);
+
         BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
         SelectObject(dc, oldBitmap);
         DeleteObject(bitmap);
@@ -833,13 +861,47 @@ internal static unsafe class FilterPane
     }
 
     /// <summary>
-    /// Draws the rows on show: each line's number and arrival time in a gutter, then the line as
-    /// the log draws it.
+    /// Gets how wide the gutter is: the line number, a space, the time and a space, in the log's
+    /// own fixed-width font.
+    /// </summary>
+    private static int GutterWidth()
+    {
+        int digits = Math.Max(4, (_state.LastLine + 1).ToString().Length);
+        return Margin + (digits + 10) * _workspace.AverageCharWidth + Margin;
+    }
+
+    /// <summary>
+    /// Gets how wide a capture column is, in pixels: as wide as its heading or the widest value
+    /// shown in it so far.
+    /// </summary>
+    private static int ColumnWidth(int column) => Math.Max(_headingWidths[column], _valueWidths[column]);
+
+    /// <summary>
+    /// Measures the capture columns' headings in the pane's font, as they're drawn.
+    /// </summary>
+    private static void MeasureHeadings()
+    {
+        if (_columns is null || _font == 0)
+        {
+            _headingWidths = new int[_columns?.Names.Length ?? 0];
+            return;
+        }
+
+        nint dc = CreateCompatibleDC(0);
+        nint old = SelectObject(dc, _font);
+        _headingWidths = [.. _columns.Names.Select(name => Margin + Chrome.TextWidth(dc, name) + Margin)];
+        SelectObject(dc, old);
+        DeleteDC(dc);
+    }
+
+    /// <summary>
+    /// Draws the rows on show: each line's number and arrival time in a gutter, what its capture
+    /// groups caught if there are any, then the line as the log draws it.
     /// </summary>
     /// <returns>How far down the drawing reached</returns>
     private static int DrawRows(nint dc, int width)
     {
-        int y = HeaderHeight;
+        int y = RowsTop;
         if (_filter is null || _active() is not { } tab) return y;
 
         int visible = VisibleRows + 1;
@@ -847,12 +909,29 @@ internal static unsafe class FilterPane
         int count = _filter.CopyRows((int)TopIndex, _rows.AsSpan(0, visible));
 
         nint oldFont = SelectObject(dc, _workspace.Font);
-        int lineHeight = _workspace.LineHeight;
-        int charWidth = _workspace.AverageCharWidth;
-        int digits = Math.Max(4, (_state.LastLine + 1).ToString().Length);
+        if (_measuredFont != _workspace.Font)
+        {
+            _measuredFont = _workspace.Font;
+            Array.Clear(_valueWidths);
+        }
 
-        // The number, a space, the time and a space, in the log's own fixed-width font.
-        int gutter = Margin + (digits + 10) * charWidth + Margin;
+        // Each line's read once, for its values and to draw it. The values are worked out and
+        // measured in the log's font first, so the columns are wide enough for every row before
+        // any's drawn.
+        var bytes = new byte[count][];
+        var values = new string[count][];
+        for (int i = 0; i < count; i++)
+        {
+            bytes[i] = tab.LineBytes(_rows[i].Offset);
+            if (_columns is null) continue;
+
+            values[i] = [.. _columns.ValuesIn(tab.TextOf(bytes[i])).Select(value => CaptureColumns.Fit(value, MostColumnChars))];
+            for (int c = 0; c < values[i].Length; c++) _valueWidths[c] = Math.Max(_valueWidths[c], Margin + Chrome.TextWidth(dc, values[i][c]) + Margin);
+        }
+
+        int lineHeight = _workspace.LineHeight;
+        int digits = Math.Max(4, (_state.LastLine + 1).ToString().Length);
+        int gutter = GutterWidth();
         int offset = _workspace.Settings.Values.TextOffset;
         var matcher = _filter.Lines.Include;
         var chosen = ChosenRange();
@@ -873,10 +952,30 @@ internal static unsafe class FilterPane
                 ExtTextOutW(dc, Margin, y + offset, ETO_OPAQUE | ETO_CLIPPED, &rect, text, (uint)label.Length, null);
             }
 
-            // The log draws from its own left edge, so move that edge past the gutter.
+            int x = gutter;
+            if (values[i] is { } cells)
+            {
+                SetTextColor(dc, Chrome.Text);
+                for (int c = 0; c < cells.Length; c++)
+                {
+                    // Each time round: filling the divider leaves its colour as the background.
+                    SetBkColor(dc, ViewBack);
+                    int right = x + ColumnWidth(c);
+                    var cell = new RECT { left = x, top = y, right = right - 1, bottom = y + lineHeight };
+                    fixed (char* text = cells[c])
+                    {
+                        ExtTextOutW(dc, x + Margin, y + offset, ETO_OPAQUE | ETO_CLIPPED, &cell, text, (uint)cells[c].Length, null);
+                    }
+
+                    Chrome.Fill(dc, right - 1, y, right, y + lineHeight, Chrome.Divider);
+                    x = right;
+                }
+            }
+
+            // The log draws from its own left edge, so move that edge past the gutter and columns.
             POINT old;
-            SetViewportOrgEx(dc, gutter, 0, &old);
-            tab.DrawRow(dc, y, hit.Offset, matcher);
+            SetViewportOrgEx(dc, x, 0, &old);
+            tab.DrawRow(dc, y, hit.Offset, bytes[i], matcher);
             SetViewportOrgEx(dc, old.x, old.y, null);
 
             y += lineHeight;
@@ -884,6 +983,31 @@ internal static unsafe class FilterPane
 
         SelectObject(dc, oldFont);
         return y;
+    }
+
+    /// <summary>
+    /// Draws the capture columns' headings, between the header and the rows, if there are any.
+    /// </summary>
+    private static void DrawHeadings(nint dc, int width)
+    {
+        if (_columns is null) return;
+
+        int top = HeaderHeight, bottom = RowsTop;
+        Chrome.Fill(dc, 0, top, width, bottom, Chrome.BarBack);
+        Chrome.Fill(dc, 0, bottom - 1, width, bottom, Chrome.Divider);
+
+        nint oldFont = SelectObject(dc, _font);
+        SetBkMode(dc, TRANSPARENT);
+        int x = GutterWidth();
+        for (int c = 0; c < _columns.Names.Length; c++)
+        {
+            int right = x + ColumnWidth(c);
+            Chrome.Label(dc, _columns.Names[c], x + Margin, top, right - Margin, bottom, HeaderText);
+            Chrome.Fill(dc, right - 1, top, right, bottom, Chrome.Divider);
+            x = right;
+        }
+
+        SelectObject(dc, oldFont);
     }
 
     /// <summary>
@@ -918,8 +1042,8 @@ internal static unsafe class FilterPane
     /// Gets the lines to export, as they are now: the chosen rows if a run of them is chosen, and
     /// every row otherwise. A last line with no newline yet isn't among them.
     /// </summary>
-    /// <returns>The lines, whether they're the chosen ones, what was looked for and whether it's the lines that don't match; null if there's nothing to export</returns>
-    public static (FilterHit[] Hits, bool Chosen, string Pattern, bool Exclude)? ExportRows()
+    /// <returns>The lines, whether they're the chosen ones, what was looked for, whether it's the lines that don't match and the capture columns; null if there's nothing to export</returns>
+    public static (FilterHit[] Hits, bool Chosen, string Pattern, bool Exclude, CaptureColumns? Columns)? ExportRows()
     {
         if (!CanExport || _filter is not { } filter) return null;
 
@@ -927,7 +1051,7 @@ internal static unsafe class FilterPane
         var hits = range is { } r ? filter.Snapshot(r.First, r.Last) : filter.Snapshot(0, long.MaxValue);
         bool chosen = range is not null;
         if (hits.Length == 0) return null;
-        return Ticked.Count > 0 ? (hits, chosen, TickedNames(), false) : (hits, chosen, _matcher?.Pattern ?? "", _exclude);
+        return Ticked.Count > 0 ? (hits, chosen, TickedNames(), false, _columns) : (hits, chosen, _matcher?.Pattern ?? "", _exclude, _columns);
     }
 
     /// <summary>

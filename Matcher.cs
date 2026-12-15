@@ -20,17 +20,18 @@ internal abstract class Matcher
     /// <param name="regex">Whether it's a regex</param>
     /// <param name="matchCase">Whether case has to match</param>
     /// <param name="error">Why a regex can't be used, in words; null otherwise</param>
+    /// <param name="name">What to call it, such as a saved search's name; null for the pattern itself</param>
     /// <returns>The matcher, or null for an empty or broken pattern</returns>
-    public static Matcher? Create(string pattern, bool regex, bool matchCase, out string? error)
+    public static Matcher? Create(string pattern, bool regex, bool matchCase, out string? error, string? name = null)
     {
         error = null;
         if (pattern.Length == 0) return null;
-        if (!regex) return new TextMatcher(pattern, matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) { Pattern = pattern };
+        if (!regex) return new TextMatcher(pattern, matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) { Pattern = pattern, Name = name ?? pattern };
 
         var options = RegexOptions.CultureInvariant | (matchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
         try
         {
-            return new RegexMatcher(new Regex(pattern, options, RegexTimeout)) { Pattern = pattern };
+            return new RegexMatcher(new Regex(pattern, options, RegexTimeout)) { Pattern = pattern, Name = name ?? pattern };
         }
         catch (RegexParseException e)
         {
@@ -45,8 +46,13 @@ internal abstract class Matcher
     /// </summary>
     /// <param name="matchers">The matchers; one is handed back as it is</param>
     /// <returns>The matcher</returns>
-    public static Matcher Any(IReadOnlyList<Matcher> matchers) =>
-        matchers.Count == 1 ? matchers[0] : new AnyMatcher([.. matchers]) { Pattern = string.Join(" | ", matchers.Select(m => m.Pattern)) };
+    public static Matcher Any(IReadOnlyList<Matcher> matchers)
+    {
+        if (matchers.Count == 1) return matchers[0];
+
+        string pattern = string.Join(" | ", matchers.Select(m => m.Pattern));
+        return new AnyMatcher([.. matchers]) { Pattern = pattern, Name = pattern };
+    }
 
     /// <summary>
     /// Says whether there's a match anywhere in a line.
@@ -72,6 +78,21 @@ internal abstract class Matcher
     /// Gets what was typed to make it.
     /// </summary>
     public string Pattern { get; private init; } = "";
+
+    /// <summary>
+    /// Gets what it's called: a saved search's name, or what was typed.
+    /// </summary>
+    public string Name { get; private init; } = "";
+
+    /// <summary>
+    /// Gets its regular expression; null for plain text, or for several matchers together.
+    /// </summary>
+    public virtual Regex? Regex => null;
+
+    /// <summary>
+    /// Gets the matchers it's made of, in order: itself, unless it's several together.
+    /// </summary>
+    public virtual IEnumerable<Matcher> Parts => [this];
 
     /// <summary>
     /// Finds the first match that starts at or after <paramref name="from"/>. Matches of nothing,
@@ -137,6 +158,8 @@ internal abstract class Matcher
     /// </summary>
     private sealed class AnyMatcher(Matcher[] matchers) : Matcher
     {
+        public override IEnumerable<Matcher> Parts => matchers;
+
         public override bool MightMatch(ReadOnlySpan<byte> bytes, TextEncoding encoding)
         {
             foreach (var matcher in matchers)
@@ -203,6 +226,8 @@ internal abstract class Matcher
 
     private sealed class RegexMatcher(Regex regex) : Matcher
     {
+        public override Regex? Regex => regex;
+
         public override bool Next(ReadOnlySpan<char> line, int from, out int start, out int length)
         {
             start = length = 0;
