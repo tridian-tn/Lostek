@@ -290,6 +290,42 @@ public sealed class FilterTests : IDisposable
         Assert.Equal(40, rows[0].Line);
     }
 
+    [Fact]
+    public void Since_HandsOverJustTheNewLines_AndTheEarliestStillKept()
+    {
+        File.WriteAllText(_path, "error one\nok\nerror two\n");
+        using var filter = new Filter(_path, LineFilter.For(Matcher.Create("error", false, false, out _)!, exclude: false), changed: () => { }, mostKept: 3);
+        WaitFor(filter, s => s.CaughtUp);
+
+        var all = filter.All(out long next, out int generation);
+        Assert.Equal([0L, 2], all.Select(hit => hit.Line));
+
+        File.AppendAllText(_path, "error three\nerror four\nerror fi");
+        filter.Wake();
+        WaitFor(filter, s => s.LastLine == 5);
+
+        // The last line has no newline yet, so it isn't handed over; one line's dropped to make room.
+        var hits = filter.Since(next, generation, out next, out long earliestLine);
+        Assert.Equal([3L, 4], hits!.Select(hit => hit.Line));
+        Assert.Equal(2, earliestLine);
+        Assert.Empty(filter.Since(next, generation, out _, out _)!);
+    }
+
+    [Fact]
+    public void Since_SaysToStartAfresh_WhenTheFilterHasStartedAgain()
+    {
+        File.WriteAllText(_path, "error one\nerror two\n");
+        using var filter = new Filter(_path, LineFilter.For(Matcher.Create("error", false, false, out _)!, exclude: false), changed: () => { });
+        WaitFor(filter, s => s.Rows == 2);
+        filter.All(out long next, out int generation);
+
+        File.WriteAllText(_path, "error\n");
+        filter.Wake();
+        WaitFor(filter, s => s.Rows == 1 && s.CaughtUp);
+
+        Assert.Null(filter.Since(next, generation, out _, out _));
+    }
+
     private static FilterState WaitFor(Filter filter, Func<FilterState, bool> done)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();

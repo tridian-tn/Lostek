@@ -21,6 +21,8 @@ internal static unsafe class Native
     public const uint SWP_NOACTIVATE = 0x0010;
     public static readonly nint DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4;
     public static readonly char* IDC_ARROW = (char*)32512;
+    public static readonly char* IDC_HAND = (char*)32649;
+    public static readonly char* IDC_APPSTARTING = (char*)32650;
     public static readonly char* IDC_SIZENS = (char*)32645;
     public static readonly char* IDC_WAIT = (char*)32514;
 

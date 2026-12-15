@@ -363,6 +363,14 @@ The ones there now are kept beside them as .bak files, in {0}</value>
     <value>Searching... {0}%</value>
     <comment>{0} is how far it's got</comment>
   </data>
+  <data name="FilterHeadingLine" xml:space="preserve">
+    <value>Line</value>
+    <comment>The filter pane's heading over the line numbers; clicking it sorts by them</comment>
+  </data>
+  <data name="FilterHeadingText" xml:space="preserve">
+    <value>Text</value>
+    <comment>The filter pane's heading over the lines themselves; clicking it sorts by them</comment>
+  </data>
   <data name="FilterExclude" xml:space="preserve">
     <value>Exclude</value>
     <comment>A toggle: list the lines that don't match</comment>
@@ -425,6 +433,10 @@ The ones there now are kept beside them as .bak files, in {0}</value>
   <data name="FilterScanning" xml:space="preserve">
     <value>Filtering... {0}%: {1} so far</value>
     <comment>{0} is how far it's got, and {1} such as "12 lines matching "error""</comment>
+  </data>
+  <data name="FilterSorting" xml:space="preserve">
+    <value>Sorting (Esc to stop)... {0}</value>
+    <comment>{0} is such as "120,000 lines matching "error""</comment>
   </data>
   <data name="FilterShowingLast" xml:space="preserve">
     <value>{0} (showing the last {1:N0})</value>

@@ -76,7 +76,8 @@ internal sealed class FilterResults(int capacity)
 /// <param name="Percent">How far through the file the first look has got</param>
 /// <param name="CaughtUp">Whether it's looked at the whole file, and is now watching for more</param>
 /// <param name="LastLine">The highest line number among them, to size the line number column by</param>
-internal readonly record struct FilterState(int Rows, long Dropped, int Percent, bool CaughtUp, long LastLine);
+/// <param name="Partial">Whether the last of them has no newline yet</param>
+internal readonly record struct FilterState(int Rows, long Dropped, int Percent, bool CaughtUp, long LastLine, bool Partial);
 
 /// <summary>
 /// A filter on one file, kept up to date as it grows: a thread of its own works through the file
@@ -109,6 +110,7 @@ internal sealed class Filter : IDisposable
 
     // Guarded by _lock.
     private FilterHit? _partial;
+    private int _generation;
     private int _percent;
     private bool _caughtUp;
 
@@ -160,7 +162,7 @@ internal sealed class Filter : IDisposable
         {
             int rows = _results.Count + (_partial is null ? 0 : 1);
             long lastLine = _partial?.Line ?? (_results.Count > 0 ? _results[_results.Count - 1].Line : 0);
-            return new FilterState(rows, _results.Dropped, _percent, _caughtUp, lastLine);
+            return new FilterState(rows, _results.Dropped, _percent, _caughtUp, lastLine, _partial is not null);
         }
     }
 
@@ -203,6 +205,44 @@ internal sealed class Filter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Copies the lines found since an earlier look, for a view that keeps its own copy of them,
+    /// with the earliest line still kept so it can let go of those dropped since. The last line,
+    /// if it has no newline yet, is left out.
+    /// </summary>
+    /// <param name="from">Where the earlier look got to, counting from the first line ever found</param>
+    /// <param name="generation">Which start the earlier look was of</param>
+    /// <param name="next">Where this look gets to, for the next</param>
+    /// <param name="earliestLine">The earliest line number still kept; long.MaxValue if none are</param>
+    /// <returns>The lines; null if it's started again since, on a replaced or shorter file, so
+    /// everything's to be taken afresh</returns>
+    public FilterHit[]? Since(long from, int generation, out long next, out long earliestLine)
+    {
+        lock (_lock)
+        {
+            next = _results.Total;
+            earliestLine = _results.Count > 0 ? _results[0].Line : long.MaxValue;
+            return generation == _generation ? Snapshot(from, next - 1) : null;
+        }
+    }
+
+    /// <summary>
+    /// Copies every line kept, for a view that keeps its own copy of them, with what it needs to
+    /// ask for those that come after with <see cref="Since"/>.
+    /// </summary>
+    /// <param name="next">Where this look gets to</param>
+    /// <param name="generation">Which start this look is of</param>
+    /// <returns>The lines, the last one left out if it has no newline yet</returns>
+    public FilterHit[] All(out long next, out int generation)
+    {
+        lock (_lock)
+        {
+            next = _results.Total;
+            generation = _generation;
+            return Snapshot(0, next - 1);
+        }
+    }
+
     public void Dispose()
     {
         _stopped = true;
@@ -233,6 +273,7 @@ internal sealed class Filter : IDisposable
                         {
                             _results.Clear();
                             _partial = null;
+                            _generation++;
                         }
 
                         Notify();
