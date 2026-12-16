@@ -57,13 +57,13 @@ internal sealed record LineFilter(Matcher? Include, Matcher? Exclude)
         if (Include is null && !mightBeExcluded) return true;
 
         var text = decode(bytes);
-        return (Include is null || Include.IsIn(text)) && !(mightBeExcluded && Exclude!.IsIn(text));
+        return (Include is null || Include.IsIn(text)) && !(mightBeExcluded && Exclude!.KeepsOut(text));
     }
 
     /// <summary>
     /// Says whether a line, already decoded, passes.
     /// </summary>
-    public bool Passes(ReadOnlySpan<char> line) => (Include is null || Include.IsIn(line)) && (Exclude is null || !Exclude.IsIn(line));
+    public bool Passes(ReadOnlySpan<char> line) => (Include is null || Include.IsIn(line)) && (Exclude is null || !Exclude.KeepsOut(line));
 }
 
 /// <summary>

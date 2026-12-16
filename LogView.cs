@@ -133,13 +133,21 @@ internal sealed unsafe class LogView : IDisposable
     /// <param name="encoding">The encoding; null to work it out from the file</param>
     public void ChooseEncoding(TextEncoding? encoding)
     {
-        _file.ChooseEncoding(encoding);
+        try
+        {
+            _file.ChooseEncoding(encoding);
+        }
+        catch (IOException)
+        {
+            // Can't be read just now: the next poll looks again, in the encoding now chosen.
+        }
+
         _anchor = null;
 
         // Lines read in the wrong encoding can be far wider than they really are.
         _widest = 0;
         _measuredTop = -1;
-        Position = _follow ? TailPosition() : (_file.LineStartAt(_top), 0);
+        Stay(() => Position = _follow ? TailPosition() : (_file.LineStartAt(_top), 0));
         Changed();
     }
 
@@ -357,34 +365,46 @@ internal sealed unsafe class LogView : IDisposable
     /// <returns>How far down the drawing reached, so the caller can fill the rest</returns>
     public int Draw(nint dc)
     {
-        int read;
-        try
-        {
-            read = _file.Read(_top, _workspace.View);
-        }
-        catch (IOException)
-        {
-            read = 0;
-        }
-
-        var data = _workspace.View.AsSpan(0, read);
+        long offset = _top;
+        int read = ReadView(offset);
         int unit = _file.UnitSize;
         int left = TextLeft;
         int y = 0;
         int position = 0;
         int skipRows = _topRow;
-        while (y < _workspace.Height && position < read)
+        while (y < _workspace.Height)
         {
-            int newline = _file.IndexOfNewline(data[position..]);
-            int end = newline < 0 ? read : position + newline;
+            if (position >= read)
+            {
+                // Lines that end exactly where the buffer does: read on from the next.
+                if (read == 0 || offset + read >= _file.Length) break;
+                (offset, read, position) = ReadOnFrom(offset + position);
+                continue;
+            }
 
-            y = DrawLine(dc, y, left, data[position..end], skipRows, _top + position, Wrap, _workspace.Matcher, showSelection: true, out int width);
+            var data = _workspace.View.AsSpan(0, read);
+            int newline = _file.IndexOfNewline(data[position..]);
+            bool cutOff = newline < 0 && offset + read < _file.Length;
+            if (cutOff && position > 0)
+            {
+                (offset, read, position) = ReadOnFrom(offset + position);
+                continue;
+            }
+
+            int end = newline < 0 ? read : position + newline;
+            y = DrawLine(dc, y, left, data[position..end], skipRows, offset + position, Wrap, _workspace.Matcher, showSelection: true, out int width);
             _widest = Math.Max(_widest, width);
             skipRows = 0;
             position = newline < 0 ? read : end + unit;
+            if (cutOff)
+            {
+                long next = NextLine(offset);
+                if (next < 0) break;
+                (offset, read, position) = ReadOnFrom(next);
+            }
         }
 
-        _visibleBytes = position;
+        _visibleBytes = offset + position - _top;
         _measuredTop = _top;
         _textBottom = y;
         return y;
@@ -533,8 +553,18 @@ internal sealed unsafe class LogView : IDisposable
 
     public void SelectAll()
     {
+        long last;
+        try
+        {
+            last = _file.TailStart(1);
+        }
+        catch (IOException)
+        {
+            return;
+        }
+
         _anchor = new TextPos(0, 0);
-        _caret = new TextPos(_file.TailStart(1), int.MaxValue);
+        _caret = new TextPos(last, int.MaxValue);
         Redraw();
     }
 
@@ -569,8 +599,8 @@ internal sealed unsafe class LogView : IDisposable
 
         // On show already, and not on the bottom row, which may be cut off.
         bool onShow = _measuredTop == _top && position.Line >= _top && position.Line < _top + _visibleBytes
-            && _file.LinesForward(position.Line, 1) is long next && (next < 0 || next < _top + _visibleBytes);
-        if (!onShow) Position = (_file.LinesBack(position.Line, VisibleRows / 3), 0);
+            && NextLine(position.Line) is long next && (next < 0 || next < _top + _visibleBytes);
+        if (!onShow) Stay(() => Position = (_file.LinesBack(position.Line, Math.Max(1, VisibleRows / 3)), 0));
         if (!Wrap && end is { } last) RevealAcross(position, last);
 
         Changed();
@@ -710,7 +740,7 @@ internal sealed unsafe class LogView : IDisposable
 
                 if (cutOff)
                 {
-                    long next = _file.LinesForward(lineStart, 1);
+                    long next = NextLine(lineStart);
                     if (next < 0) return text.ToString();
                     position = read;
                     offset = next - read;
@@ -756,29 +786,35 @@ internal sealed unsafe class LogView : IDisposable
     /// <returns>The position</returns>
     private TextPos PositionAt(int x, int y)
     {
-        int read;
-        try
-        {
-            read = _file.Read(_top, _workspace.View);
-        }
-        catch (IOException)
-        {
-            return new TextPos(_top, 0);
-        }
-
+        long offset = _top;
+        int read = ReadView(offset);
         y = Math.Max(0, y);
-        var data = _workspace.View.AsSpan(0, read);
         int unit = _file.UnitSize;
         int lineHeight = _workspace.LineHeight;
         int rowTop = 0;
         int position = 0;
         int skipRows = _topRow;
         var last = new TextPos(_top, 0);
-        while (position < read && rowTop < _workspace.Height)
+        while (rowTop < _workspace.Height)
         {
+            if (position >= read)
+            {
+                if (read == 0 || offset + read >= _file.Length) break;
+                (offset, read, position) = ReadOnFrom(offset + position);
+                continue;
+            }
+
+            var data = _workspace.View.AsSpan(0, read);
             int newline = _file.IndexOfNewline(data[position..]);
+            bool cutOff = newline < 0 && offset + read < _file.Length;
+            if (cutOff && position > 0)
+            {
+                (offset, read, position) = ReadOnFrom(offset + position);
+                continue;
+            }
+
             int end = newline < 0 ? read : position + newline;
-            long lineStart = _top + position;
+            long lineStart = offset + position;
 
             var line = Decode(data[position..end]);
             int count = ExpandTabs(line);
@@ -805,9 +841,77 @@ internal sealed unsafe class LogView : IDisposable
             last = new TextPos(lineStart, line.Length);
             skipRows = 0;
             position = newline < 0 ? read : end + unit;
+            if (cutOff)
+            {
+                long next = NextLine(lineStart);
+                if (next < 0) break;
+                (offset, read, position) = ReadOnFrom(next);
+            }
         }
 
         return last;
+    }
+
+    /// <summary>
+    /// Reads the view buffer from a line start, for walking down the lines on show past the end
+    /// of what was read. A line that runs past the end of the buffer is read again from its own
+    /// start, so long lines further down still show; one longer than the whole buffer goes as far
+    /// as it goes, and the walk carries on from the line after it.
+    /// </summary>
+    /// <param name="lineStart">The line's start</param>
+    /// <returns>Where the buffer now starts in the file, how much is in it, and where in it to carry on</returns>
+    private (long Offset, int Read, int Position) ReadOnFrom(long lineStart) => (lineStart, ReadView(lineStart), 0);
+
+    /// <summary>
+    /// Finds where the next line starts.
+    /// </summary>
+    /// <param name="lineStart">A line's start</param>
+    /// <returns>The next line's start; -1 if there isn't one, or the file can't be read just now</returns>
+    private long NextLine(long lineStart)
+    {
+        try
+        {
+            return _file.LinesForward(lineStart, 1);
+        }
+        catch (IOException)
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>
+    /// Moves the view, or leaves it where it was if the file can't be read just now, as when a
+    /// network share's gone; the next poll catches up once it's back.
+    /// </summary>
+    /// <param name="move">What moves it</param>
+    private void Stay(Action move)
+    {
+        var (position, follow) = (Position, _follow);
+        try
+        {
+            move();
+        }
+        catch (IOException)
+        {
+            (Position, _follow) = (position, follow);
+        }
+    }
+
+    /// <summary>
+    /// Reads as much of the file as the view buffer holds.
+    /// </summary>
+    /// <param name="offset">Where to start</param>
+    /// <returns>How many bytes were read; 0 if they couldn't be</returns>
+    private int ReadView(long offset)
+    {
+        try
+        {
+            return _file.Read(offset, _workspace.View);
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>
@@ -1196,7 +1300,7 @@ internal sealed unsafe class LogView : IDisposable
 
     private void KeepPosition()
     {
-        if (_follow) Position = TailPosition();
+        if (_follow) Stay(() => Position = TailPosition());
         else _topRow = Math.Min(_topRow, RowsAt(_top) - 1);
     }
 
@@ -1204,7 +1308,13 @@ internal sealed unsafe class LogView : IDisposable
     /// Scrolls by whole rows: lines with wrapping off, and rows within lines with it on.
     /// </summary>
     /// <param name="rows">How many rows, negative for up</param>
-    private void ScrollBy(int rows)
+    private void ScrollBy(int rows) => Stay(() => ScrollRows(rows));
+
+    /// <summary>
+    /// Scrolls as <see cref="ScrollBy"/> does, letting an error reading the file out.
+    /// </summary>
+    /// <param name="rows">How many rows, negative for up</param>
+    private void ScrollRows(int rows)
     {
         if (rows == 0) return;
 
@@ -1272,18 +1382,24 @@ internal sealed unsafe class LogView : IDisposable
 
     private void GoTail()
     {
-        _follow = true;
-        Position = TailPosition();
+        Stay(() =>
+        {
+            _follow = true;
+            Position = TailPosition();
+        });
         Changed();
     }
 
     private void JumpTo(int scrollPosition)
     {
-        long offset = (long)((double)scrollPosition / ScrollRange * _file.Length);
-        var tail = TailPosition();
-        Position = (_file.LineStartAt(offset), 0);
-        if (!IsBefore(Position, tail)) Position = tail;
-        _follow = Position == tail;
+        Stay(() =>
+        {
+            long offset = (long)((double)scrollPosition / ScrollRange * _file.Length);
+            var tail = TailPosition();
+            Position = (_file.LineStartAt(offset), 0);
+            if (!IsBefore(Position, tail)) Position = tail;
+            _follow = Position == tail;
+        });
         Changed();
     }
 

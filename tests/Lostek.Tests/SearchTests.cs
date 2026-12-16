@@ -118,6 +118,28 @@ public class MatcherTests
         Assert.Equal(3, start);
         Assert.False(matcher.Previous("ab ab ab", 0, out _, out _));
     }
+
+    [Fact]
+    public void Previous_StepsBackOverWholeRegexMatches()
+    {
+        var matcher = Matcher.Create(@"\d+", regex: true, matchCase: true, out _)!;
+
+        // 123, not the 3 or 23 inside it.
+        Assert.True(matcher.Previous("id 123 45", 7, out int start, out int length));
+        Assert.Equal((3, 3), (start, length));
+    }
+
+    [Fact]
+    public void ALineARegexRunsOutOfTimeOn_IsKeptOut_RatherThanLetThrough()
+    {
+        // Nested repeats over a long run with nothing to finish it backtrack far longer than a regex gets.
+        var slow = Matcher.Create("(a+)+b", regex: true, matchCase: true, out _)!;
+        string line = new string('a', 40) + "!";
+
+        Assert.False(slow.IsIn(line));
+        Assert.True(slow.KeepsOut(line));
+        Assert.False(LineFilter.For(slow, exclude: true).Passes(line));
+    }
 }
 
 public sealed class TextSearchTests : IDisposable

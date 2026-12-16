@@ -167,18 +167,27 @@ internal sealed class Filter : IDisposable
     }
 
     /// <summary>
-    /// Copies some of the lines found, the last line with no newline yet included.
+    /// Copies some of the lines found, the last line with no newline yet included. They're
+    /// counted from the first line ever found, so the same number means the same line even if
+    /// earlier ones have been dropped since the caller last looked.
     /// </summary>
-    /// <param name="first">The first to copy, counting from the earliest kept</param>
+    /// <param name="first">The first to copy, counting from the first line ever found</param>
     /// <param name="into">Where to copy them</param>
+    /// <param name="from">The first that was copied: the earliest kept, if the first asked for has been dropped</param>
     /// <returns>How many were copied</returns>
-    public int CopyRows(int first, Span<FilterHit> into)
+    public int CopyRows(long first, Span<FilterHit> into, out long from)
     {
         lock (_lock)
         {
+            from = Math.Max(first, _results.Dropped);
+
+            // Past the last, as asked for by a pane that hasn't yet seen the file cut short.
+            if (from - _results.Dropped > _results.Count) return 0;
+
+            int start = (int)(from - _results.Dropped);
             int copied = 0;
-            for (int i = first; i < _results.Count && copied < into.Length; i++) into[copied++] = _results[i];
-            if (_partial is { } partial && copied < into.Length && first + copied == _results.Count) into[copied++] = partial;
+            for (int i = start; i < _results.Count && copied < into.Length; i++) into[copied++] = _results[i];
+            if (_partial is { } partial && copied < into.Length && start + copied == _results.Count) into[copied++] = partial;
             return copied;
         }
     }

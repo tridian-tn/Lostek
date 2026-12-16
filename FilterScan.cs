@@ -95,6 +95,9 @@ internal sealed class FilterScan
             int position = 0;
             while (position < read)
             {
+                // Each line can take a regex a while, so stopping's checked for every line.
+                if (_cancelled()) return null;
+
                 int newline = _file.IndexOfNewline(data[position..]);
                 if (newline >= 0)
                 {

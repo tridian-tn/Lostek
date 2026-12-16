@@ -117,6 +117,14 @@ internal static unsafe class FilterPane
     // they were until it's done.
     private static SortJob? _sorting;
 
+    // When the last sort finished, and how long it took, in milliseconds. A sort that wasn't asked
+    // for waits at least this long after the last, or twice as long as that one took, so a busy
+    // log doesn't keep a thread sorting, and one that fails doesn't try again straight away.
+    private const int LeastSortGap = 2000;
+    private const nuint SortTimerId = 1;
+    private static long _sortEnded;
+    private static long _sortTook;
+
     // The most saved searches the Searches menu lists, and the id of its Untick all.
     private const int MostSearches = 200;
     private const int UntickAllId = MostSearches + 1;
@@ -191,10 +199,18 @@ internal static unsafe class FilterPane
     /// <summary>
     /// Copies some of the rows, in the order they're shown.
     /// </summary>
-    /// <param name="first">The first, counting from the earliest held</param>
+    /// <param name="first">The first, counted from <see cref="RowBase"/></param>
     /// <param name="into">Where to copy them</param>
+    /// <param name="exactly">Copy nothing if the first's been dropped since the pane last looked,
+    /// rather than starting from the earliest still held, as choosing a row needs</param>
     /// <returns>How many were copied</returns>
-    private static int CopyRows(int first, Span<FilterHit> into) => _sorted is { } sorted ? sorted.Copy(first, into) : _filter!.CopyRows(first, into);
+    private static int CopyRows(long first, Span<FilterHit> into, bool exactly = false)
+    {
+        if (_sorted is { } sorted) return sorted.Copy((int)first, into);
+
+        int copied = _filter!.CopyRows(RowBase + first, into, out long from);
+        return exactly && from != RowBase + first ? 0 : copied;
+    }
 
     /// <summary>
     /// Gets a run of rows, in the order they're shown.
@@ -375,6 +391,19 @@ internal static unsafe class FilterPane
     [UnmanagedCallersOnly]
     private static nint PaneProc(nint hwnd, uint msg, nint wParam, nint lParam)
     {
+        try
+        {
+            return OnPaneMessage(hwnd, msg, wParam, lParam);
+        }
+        catch (Exception e)
+        {
+            Unexpected.Report(e);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+    }
+
+    private static nint OnPaneMessage(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
         switch (msg)
         {
             case WM_PAINT:
@@ -393,6 +422,13 @@ internal static unsafe class FilterPane
                 return 0;
             case WM_SORTED:
                 OnSorted();
+                return 0;
+            case WM_TIMER when wParam == (nint)SortTimerId:
+                KillTimer(hwnd, SortTimerId);
+                TakeInSorted();
+                ClampTop();
+                UpdateScrollBar();
+                InvalidateRect(_hwnd, null, 0);
                 return 0;
             case WM_LBUTTONDOWN:
             case WM_LBUTTONDBLCLK:
@@ -618,7 +654,7 @@ internal static unsafe class FilterPane
         if (_filter is null || index < 0 || index >= RowCount) return;
 
         Span<FilterHit> hit = stackalloc FilterHit[1];
-        if (CopyRows((int)index, hit) == 0) return;
+        if (CopyRows(index, hit, exactly: true) == 0) return;
 
         _current = RowBase + index;
         if (!extend || _anchor < RowBase) _anchor = _current;
@@ -877,19 +913,25 @@ internal static unsafe class FilterPane
         nint dc = CreateCompatibleDC(screen);
         nint bitmap = CreateCompatibleBitmap(screen, width, height);
         nint oldBitmap = SelectObject(dc, bitmap);
+        try
+        {
+            DrawHeader(dc, width);
+            int y = DrawRows(dc, width);
+            if (y < height) Chrome.Fill(dc, 0, y, width, height, ViewBack);
 
-        DrawHeader(dc, width);
-        int y = DrawRows(dc, width);
-        if (y < height) Chrome.Fill(dc, 0, y, width, height, ViewBack);
+            // After the rows, which widen the columns to fit what they show.
+            DrawHeadings(dc, width);
 
-        // After the rows, which widen the columns to fit what they show.
-        DrawHeadings(dc, width);
-
-        BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
-        SelectObject(dc, oldBitmap);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        EndPaint(hwnd, &ps);
+            BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
+        }
+        finally
+        {
+            // Even if drawing failed, so nothing's leaked and the pane isn't left asking to be painted.
+            SelectObject(dc, oldBitmap);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            EndPaint(hwnd, &ps);
+        }
     }
 
     private static void DrawHeader(nint dc, int width)
@@ -1007,7 +1049,17 @@ internal static unsafe class FilterPane
 
         int visible = VisibleRows + 1;
         if (_rows.Length < visible) _rows = new FilterHit[visible];
-        int count = CopyRows((int)TopIndex, _rows.AsSpan(0, visible));
+        int count = CopyRows(TopIndex, _rows.AsSpan(0, visible), exactly: true);
+        if (count == 0 && _sorted is null && TopIndex < RowCount)
+        {
+            // The filter's dropped the top rows since the pane last looked: catch up first, so the
+            // rows drawn are the ones a click picks. If it's dropped more even since, nothing's
+            // drawn until the next change it posts, which is on its way.
+            _state = _filter.State();
+            ClampTop();
+            UpdateScrollBar();
+            count = CopyRows(TopIndex, _rows.AsSpan(0, visible), exactly: true);
+        }
 
         nint oldFont = SelectObject(dc, _workspace.Font);
         if (_measuredFont != _workspace.Font)
@@ -1227,6 +1279,23 @@ internal static unsafe class FilterPane
     {
         _sorting?.Cancel.Cancel();
         _sorting = null;
+        KillTimer(_hwnd, SortTimerId);
+    }
+
+    /// <summary>
+    /// Sorts everything again, as when a lot of lines came at once or the file was replaced, once
+    /// long enough has gone by since the last sort; until then, it waits on a timer.
+    /// </summary>
+    private static void SortAgain()
+    {
+        long wait = _sortEnded + Math.Max(LeastSortGap, 2 * _sortTook) - Environment.TickCount64;
+        if (wait > 0)
+        {
+            SetTimer(_hwnd, SortTimerId, (uint)Math.Min(wait, int.MaxValue), 0);
+            return;
+        }
+
+        StartSort(_sortColumn, _sortDescending, asked: false);
     }
 
     /// <summary>
@@ -1252,6 +1321,8 @@ internal static unsafe class FilterPane
         if (_sorting is not { Done: true } job) return;
 
         _sorting = null;
+        _sortEnded = Environment.TickCount64;
+        _sortTook = _sortEnded - job.Started;
         if (job.Result is { } sorted)
         {
             long topLine = job.Asked ? -1 : OffsetAt(TopIndex), currentLine = job.Asked ? -1 : OffsetAt(_current), anchorLine = job.Asked ? -1 : OffsetAt(_anchor);
@@ -1323,8 +1394,8 @@ internal static unsafe class FilterPane
     /// Takes the filter's new lines into the sorted rows, each in its place, and lets go of those
     /// it's dropped, keeping the view and the chosen rows on the lines they were on. While the
     /// filter's first look through the file is still going, or a sort is, that waits until it's
-    /// done. A lot at once sorts everything again; a fresh start on a replaced file does too, from
-    /// the top with none chosen.
+    /// done. A lot at once sorts everything again, once long enough has gone by since the last
+    /// sort; a fresh start on a replaced file does too, from the top with none chosen.
     /// </summary>
     private static void TakeInSorted()
     {
@@ -1337,13 +1408,13 @@ internal static unsafe class FilterPane
             sorted.Clear();
             _top = 0;
             _current = _anchor = -1;
-            StartSort(_sortColumn, _sortDescending, asked: false);
+            SortAgain();
             return;
         }
 
         if (sorted.ReadsKeys && (long)hits.Length * (BitOperations.Log2((uint)sorted.Count + 1) + 2) > MostReadsAtOnce)
         {
-            StartSort(_sortColumn, _sortDescending, asked: false);
+            SortAgain();
             return;
         }
 
@@ -1384,6 +1455,7 @@ internal static unsafe class FilterPane
         public long Next => next;
         public int Generation => generation;
         public CancellationTokenSource Cancel { get; } = new();
+        public long Started { get; } = Environment.TickCount64;
 
         // Set on the sort's thread, Result first, and read on the window's once Done is.
         public SortedRows? Result;

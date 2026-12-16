@@ -169,7 +169,7 @@ internal static class Session
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, Format(state));
+            ConfigText.Write(path, Format(state));
             LastWritten[path] = state;
             return null;
         }

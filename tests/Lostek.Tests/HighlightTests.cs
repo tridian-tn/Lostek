@@ -3,6 +3,19 @@ namespace Lostek.Tests;
 public class HighlightTests
 {
     [Fact]
+    public void ARuleThatRunsOutOfTime_ColoursNothingAfterwards()
+    {
+        var rule = new HighlightRule("(x+)+y", null, null, IsRegex: true);
+
+        Assert.False(rule.Matches(new string('x', 40) + "!"));
+        Assert.False(rule.Matches("xy"));
+
+        // The regexes made are let go of after a few hundred, as typing patterns makes one a key.
+        for (int i = 0; i < 300; i++) new HighlightRule($"other {i}", null, null, IsRegex: true).Matches("line");
+        Assert.False(rule.Matches("xy"));
+    }
+
+    [Fact]
     public void Parse_ReadsColoursAsColorrefs()
     {
         var rules = HighlightRules.Parse("FF8000  #0000FF  timed out", out int badLines);

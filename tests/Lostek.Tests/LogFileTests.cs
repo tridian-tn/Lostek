@@ -303,6 +303,35 @@ public sealed class LogFileTests : IDisposable
     }
 
     [Fact]
+    public void AFileCutBackAndWrittenPastItsOldLength_IsReadAfresh()
+    {
+        string path = Create(Text.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 40).Select(i => $"old line {i}\n"))));
+        using var file = new LogFile(path);
+        Assert.False(file.ReopenIfReplaced());
+
+        // Truncated in place, then written to beyond where it was, all between two looks.
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        {
+            stream.SetLength(0);
+            stream.Write(Text.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 60).Select(i => $"new line {i}\n"))));
+        }
+
+        Assert.True(file.ReopenIfReplaced());
+        Assert.False(file.ReopenIfReplaced());
+        Assert.Equal(11, file.LinesForward(0, 1));
+    }
+
+    [Fact]
+    public void AFileThatOnlyGrows_IsNotReadAfresh()
+    {
+        string path = Create(Text.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 40).Select(i => $"line {i}\n"))));
+        using var file = new LogFile(path);
+        File.AppendAllText(path, "more\n");
+
+        Assert.False(file.ReopenIfReplaced());
+    }
+
+    [Fact]
     public void AFileReplacedByOneWithOtherLineEnds_IsReadWithTheNewOnes()
     {
         string path = Create(Text.UTF8.GetBytes("one\rtwo\r"));

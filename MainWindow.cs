@@ -486,7 +486,7 @@ internal static unsafe class MainWindow
         var files = ConfigFiles.Select(config => (Path.GetFileName(config.Path), config.CurrentText()));
         try
         {
-            File.WriteAllText(path, SettingsBundle.Format(files, DateTime.Now));
+            ConfigText.Write(path, SettingsBundle.Format(files, DateTime.Now));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -591,6 +591,19 @@ internal static unsafe class MainWindow
 
     [UnmanagedCallersOnly]
     private static nint FrameProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        try
+        {
+            return OnFrameMessage(hwnd, msg, wParam, lParam);
+        }
+        catch (Exception e)
+        {
+            Unexpected.Report(e);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+    }
+
+    private static nint OnFrameMessage(nint hwnd, uint msg, nint wParam, nint lParam)
     {
         // Another Lostek asking which settings this one's on, to hand it files; registered at
         // run time, so it can't be a case.
@@ -859,6 +872,19 @@ internal static unsafe class MainWindow
 
     [UnmanagedCallersOnly]
     private static nint ViewProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        try
+        {
+            return OnViewMessage(hwnd, msg, wParam, lParam);
+        }
+        catch (Exception e)
+        {
+            Unexpected.Report(e);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+    }
+
+    private static nint OnViewMessage(nint hwnd, uint msg, nint wParam, nint lParam)
     {
         switch (msg)
         {
@@ -1420,10 +1446,17 @@ internal static unsafe class MainWindow
     {
         PAINTSTRUCT ps;
         nint screen = BeginPaint(hwnd, &ps);
-        PaintPart(screen, Bar.Bounds, dc => Bar.Draw(dc, ToolStateOf));
-        PaintPart(screen, Strip.Bounds, dc => Strip.Draw(dc, Tabs, _active));
-        PaintPart(screen, FindBar.Bounds, FindBar.Draw);
-        EndPaint(hwnd, &ps);
+        try
+        {
+            PaintPart(screen, Bar.Bounds, dc => Bar.Draw(dc, ToolStateOf));
+            PaintPart(screen, Strip.Bounds, dc => Strip.Draw(dc, Tabs, _active));
+            PaintPart(screen, FindBar.Bounds, FindBar.Draw);
+        }
+        finally
+        {
+            // Even if drawing failed, so the window isn't left asking to be painted, or holding the DC.
+            EndPaint(hwnd, &ps);
+        }
     }
 
     /// <summary>
@@ -1438,11 +1471,17 @@ internal static unsafe class MainWindow
         nint dc = CreateCompatibleDC(screen);
         nint bitmap = CreateCompatibleBitmap(screen, width, height);
         nint old = SelectObject(dc, bitmap);
-        draw(dc);
-        BitBlt(screen, bounds.left, bounds.top, width, height, dc, 0, 0, SRCCOPY);
-        SelectObject(dc, old);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
+        try
+        {
+            draw(dc);
+            BitBlt(screen, bounds.left, bounds.top, width, height, dc, 0, 0, SRCCOPY);
+        }
+        finally
+        {
+            SelectObject(dc, old);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+        }
     }
 
     private static void PaintView(nint hwnd)
@@ -1457,21 +1496,27 @@ internal static unsafe class MainWindow
         nint bitmap = CreateCompatibleBitmap(screen, width, height);
         nint oldBitmap = SelectObject(dc, bitmap);
         nint oldFont = SelectObject(dc, Workspace.Font);
-
-        int y = Active?.Draw(dc) ?? DrawHint(dc);
-        if (y < height)
+        try
         {
-            SetBkColor(dc, ViewBack);
-            var rest = new RECT { left = 0, top = y, right = width, bottom = height };
-            ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rest, null, 0, null);
-        }
+            int y = Active?.Draw(dc) ?? DrawHint(dc);
+            if (y < height)
+            {
+                SetBkColor(dc, ViewBack);
+                var rest = new RECT { left = 0, top = y, right = width, bottom = height };
+                ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rest, null, 0, null);
+            }
 
-        BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
-        SelectObject(dc, oldFont);
-        SelectObject(dc, oldBitmap);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        EndPaint(hwnd, &ps);
+            BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
+        }
+        finally
+        {
+            // Even if drawing failed, so nothing's leaked and the window isn't left asking to be painted.
+            SelectObject(dc, oldFont);
+            SelectObject(dc, oldBitmap);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            EndPaint(hwnd, &ps);
+        }
 
         Active?.AfterPaint();
     }

@@ -153,6 +153,9 @@ internal sealed class TextSearch
                 // unless it's longer than the chunk, when it's taken as far as it goes.
                 if (cutOff && position > 0) break;
 
+                // Each line can take a regex a while, so stopping's checked for every line.
+                if (_cancelled()) return;
+
                 int lineEnd = newline < 0 ? read : position + newline;
                 long lineStart = offset + position;
                 if (visit(lineStart, LineDecoder.Decode(data[position..lineEnd], _file.Encoding, _decoded))) return;
@@ -232,6 +235,8 @@ internal sealed class TextSearch
 
             for (int i = starts.Count - 1; i >= 0; i--)
             {
+                if (_cancelled()) return;
+
                 int lineEnd = i + 1 < starts.Count ? starts[i + 1] - unit : read;
                 if (i + 1 == starts.Count && _file.IndexOfNewline(data[starts[i]..]) is int last && last >= 0) lineEnd = starts[i] + last;
                 if (visit(chunkStart + starts[i], LineDecoder.Decode(data[starts[i]..lineEnd], _file.Encoding, _decoded))) return;

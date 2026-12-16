@@ -272,6 +272,19 @@ internal static unsafe class HighlightDialog
     [UnmanagedCallersOnly]
     private static nint Proc(nint hwnd, uint msg, nint wParam, nint lParam)
     {
+        try
+        {
+            return OnMessage(hwnd, msg, wParam, lParam);
+        }
+        catch (Exception e)
+        {
+            Unexpected.Report(e);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+    }
+
+    private static nint OnMessage(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
         switch (msg)
         {
             case WM_COMMAND:

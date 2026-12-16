@@ -31,6 +31,10 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
     private static readonly Dictionary<(string Pattern, bool MatchCase), Regex?> Made = [];
     private static readonly Lock MadeLock = new();
 
+    // Patterns that have run out of time on a line, by whether case matters and the pattern, kept
+    // apart from those made so they stay out when that's cleared.
+    private static readonly HashSet<string> TimedOut = [];
+
     /// <summary>
     /// Gets how the rule's lines are drawn, for picking the font.
     /// </summary>
@@ -49,15 +53,28 @@ internal readonly record struct HighlightRule(string Needle, uint? Fore, uint? B
 
         // A broken pattern, or one that takes too long, colours nothing, inverted or not.
         if (RegexFor(Needle, MatchCase) is not { } regex) return false;
+        lock (MadeLock)
+        {
+            if (TimedOut.Count > 0 && TimedOut.Contains(TimedOutKey)) return false;
+        }
+
         try
         {
             return regex.IsMatch(line) != Invert;
         }
         catch (RegexMatchTimeoutException)
         {
+            // Every line on screen is matched at each redraw, so a pattern that's run out of time
+            // once would hold up every one after: from now on, it colours nothing.
+            lock (MadeLock) TimedOut.Add(TimedOutKey);
             return false;
         }
     }
+
+    /// <summary>
+    /// Gets what the rule's pattern is kept as once it's run out of time.
+    /// </summary>
+    private string TimedOutKey => (MatchCase ? "1" : "0") + Needle;
 
     /// <summary>
     /// Gets what's wrong with the rule's regular expression, in words; null if it's not one, or
@@ -412,7 +429,7 @@ internal sealed class HighlightRules : ConfigFile
 
             var (text, encoding) = read.Value;
             string newline = text.Contains('\n') && !text.Contains("\r\n") ? "\n" : "\r\n";
-            File.WriteAllText(Path, document.Format(newline), encoding);
+            ConfigText.Write(Path, document.Format(newline), encoding);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

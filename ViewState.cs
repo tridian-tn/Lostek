@@ -104,7 +104,7 @@ internal sealed class ViewState
                 ? Parse(read.Text)
                 : new StateValues(Wrap, Window, FilterHeight);
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-            File.WriteAllText(Path, Format(change(now)));
+            ConfigText.Write(Path, Format(change(now)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
