@@ -63,6 +63,9 @@ internal static unsafe class AppMenu
     // The Add to group submenu's entries, one per group, from here up.
     private const uint FirstGroupId = 3000;
     private const int MostGroups = 100;
+
+    // View > Tab group > Expand group's entries, one per collapsed group, from here up.
+    private const uint FirstExpandId = 3200;
     private const uint CheckUpdatesId = 300;
     private const uint AboutId = 301;
 
@@ -81,6 +84,7 @@ internal static unsafe class AppMenu
     private static LogView? _menuTab;
     private static string? _menuGroup;
     private static List<string> _groups = [];
+    private static List<string> _collapsed = [];
     private static UpdateResult? _result;
     private static int _checking;
 
@@ -226,6 +230,9 @@ internal static unsafe class AppMenu
             case >= FirstGroupId when id - FirstGroupId < _groups.Count:
                 if (_menuTab is { } joining) MainWindow.SetGroup(joining, _groups[(int)(id - FirstGroupId)]);
                 return true;
+            case >= FirstExpandId when id - FirstExpandId < _collapsed.Count:
+                MainWindow.ToggleCollapsed(_collapsed[(int)(id - FirstExpandId)]);
+                return true;
             case NewGroupId:
                 if (_menuTab is { } starting) MainWindow.NewGroup(starting);
                 return true;
@@ -361,7 +368,9 @@ internal static unsafe class AppMenu
 
     /// <summary>
     /// Fills View > Tab group for the tab on show, afresh each time it opens: Add to group and
-    /// Remove from group, then Collapse group for the group it's in.
+    /// Remove from group, then Collapse group for the group it's in, and Expand group listing every
+    /// collapsed group. Ctrl+Tab passes over a collapsed group's tabs and headings can't have the
+    /// keyboard, so that list is how to expand one from the keyboard.
     /// </summary>
     private static void FillGroupMenu()
     {
@@ -375,6 +384,12 @@ internal static unsafe class AppMenu
         Append(_groupMenu, CollapseGroupId, Strings.MenuCollapseGroup);
         CheckMenuItem(_groupMenu, CollapseGroupId, _menuGroup is { } group && MainWindow.IsCollapsed(group) ? MF_CHECKED : MF_UNCHECKED);
         EnableMenuItem(_groupMenu, CollapseGroupId, _menuGroup is null ? MF_GRAYED : MF_ENABLED);
+
+        _collapsed = MainWindow.GroupNames.Where(MainWindow.IsCollapsed).Take(MostGroups).ToList();
+        nint expand = CreatePopupMenu();
+        for (int i = 0; i < _collapsed.Count; i++) Append(expand, FirstExpandId + (uint)i, _collapsed[i].Replace("&", "&&"));
+        AppendPopup(_groupMenu, expand, Strings.MenuExpandGroup);
+        EnableMenuItem(_groupMenu, (uint)(GetMenuItemCount(_groupMenu) - 1), MF_BYPOSITION | (_collapsed.Count == 0 ? MF_GRAYED : MF_ENABLED));
     }
 
     /// <summary>

@@ -79,6 +79,31 @@ public class TabGroupsTests
     }
 
     [Fact]
+    public void NearestShown_TakesTheAdjacentTabOnTheLeft_OverAFartherOneOnTheRight()
+    {
+        // left, (closed), three hidden, right: left is next to where the closed tab was.
+        Assert.Equal(0, TabGroups.NearestShown([false, true, true, true, false], 1));
+    }
+
+    [Fact]
+    public void NearestShown_TakesTheTabAfter_WhenBothSidesAreAsNear()
+    {
+        Assert.Equal(1, TabGroups.NearestShown([false, false], 1));
+    }
+
+    [Fact]
+    public void NearestShown_ClosingTheLastTab_TakesTheOneBefore()
+    {
+        Assert.Equal(1, TabGroups.NearestShown([false, false], 2));
+    }
+
+    [Fact]
+    public void NearestShown_EveryTabHidden_TakesTheNearest()
+    {
+        Assert.Equal(1, TabGroups.NearestShown([true, true], 2));
+    }
+
+    [Fact]
     public void Distinct_ListsEachGroupOnceInOrder()
     {
         Assert.Equal(["B", "A"], TabGroups.Distinct([null, "B", "b", "A", null]));

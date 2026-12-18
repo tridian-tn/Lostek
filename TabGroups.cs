@@ -104,5 +104,26 @@ internal static class TabGroups
         return items;
     }
 
+    /// <summary>
+    /// Finds the tab to show once the one on show's closed: the nearest that isn't hidden in a
+    /// collapsed group, searching outward from where the closed tab was, and the one after it
+    /// where two are as near.
+    /// </summary>
+    /// <param name="hidden">Whether each tab left is hidden</param>
+    /// <param name="removed">Where the closed tab was, which is the index of the tab that was after it</param>
+    /// <returns>The tab; the nearest one at all if every tab's hidden</returns>
+    public static int NearestShown(IReadOnlyList<bool> hidden, int removed)
+    {
+        int count = hidden.Count;
+        for (int distance = 0; distance < count; distance++)
+        {
+            int after = removed + distance, before = removed - 1 - distance;
+            if (after < count && !hidden[after]) return after;
+            if (before >= 0 && before < count && !hidden[before]) return before;
+        }
+
+        return Math.Clamp(removed, 0, count - 1);
+    }
+
     private static int LastOf(List<string?> groups, string group) => groups.FindLastIndex(g => g is not null && Names.Equals(g, group));
 }

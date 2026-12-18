@@ -1466,6 +1466,7 @@ internal static unsafe class MainWindow
     {
         Tabs[index].Dispose();
         Tabs.RemoveAt(index);
+        ForgetEmptyGroups();
 
         if (Tabs.Count == 0)
         {
@@ -1477,29 +1478,9 @@ internal static unsafe class MainWindow
         if (index < _active) _active--;
         else if (index == _active) _active = -1;
 
-        ForgetEmptyGroups();
         Layout();
-        Select(_active >= 0 ? _active : NearestShown(Math.Min(index, Tabs.Count - 1)), reveal: false);
-    }
-
-    /// <summary>
-    /// Finds the tab nearest another that isn't hidden in a collapsed group, looking after it first.
-    /// </summary>
-    /// <param name="index">Where to start</param>
-    /// <returns>The tab, or the one started from if every tab's hidden</returns>
-    private static int NearestShown(int index)
-    {
-        for (int i = index; i < Tabs.Count; i++)
-        {
-            if (!IsHidden(i)) return i;
-        }
-
-        for (int i = index - 1; i >= 0; i--)
-        {
-            if (!IsHidden(i)) return i;
-        }
-
-        return index;
+        int next = _active >= 0 ? _active : TabGroups.NearestShown(Enumerable.Range(0, Tabs.Count).Select(IsHidden).ToList(), index);
+        Select(next, reveal: false);
     }
 
     /// <summary>
