@@ -368,9 +368,10 @@ internal static unsafe class AppMenu
 
     /// <summary>
     /// Fills View > Tab group for the tab on show, afresh each time it opens: Add to group and
-    /// Remove from group, then Collapse group for the group it's in, and Expand group listing every
-    /// collapsed group. Ctrl+Tab passes over a collapsed group's tabs and headings can't have the
-    /// keyboard, so that list is how to expand one from the keyboard.
+    /// Remove from group; Collapse group for the group it's in, and Expand group listing every
+    /// collapsed group; then Rename group, Ungroup and Close the group's tabs for its group. Headings
+    /// can't have the keyboard, and Ctrl+Tab passes over a collapsed group's tabs, so this menu is
+    /// how to do from the keyboard what a heading's right-click menu does.
     /// </summary>
     private static void FillGroupMenu()
     {
@@ -390,6 +391,12 @@ internal static unsafe class AppMenu
         for (int i = 0; i < _collapsed.Count; i++) Append(expand, FirstExpandId + (uint)i, _collapsed[i].Replace("&", "&&"));
         AppendPopup(_groupMenu, expand, Strings.MenuExpandGroup);
         EnableMenuItem(_groupMenu, (uint)(GetMenuItemCount(_groupMenu) - 1), MF_BYPOSITION | (_collapsed.Count == 0 ? MF_GRAYED : MF_ENABLED));
+
+        AppendMenuW(_groupMenu, MF_SEPARATOR, 0, null);
+        Append(_groupMenu, RenameGroupId, Strings.MenuRenameGroup);
+        Append(_groupMenu, UngroupId, Strings.MenuUngroup);
+        Append(_groupMenu, CloseGroupId, Strings.MenuCloseGroup);
+        foreach (uint id in (ReadOnlySpan<uint>)[RenameGroupId, UngroupId, CloseGroupId]) EnableMenuItem(_groupMenu, id, _menuGroup is null ? MF_GRAYED : MF_ENABLED);
     }
 
     /// <summary>

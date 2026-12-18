@@ -92,10 +92,21 @@ internal static unsafe class NameDialog
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 
+    /// <summary>
+    /// Reads the whole of the box. The limit on its length only stops typing, so a name it started
+    /// with that's longer still has to be read in full, or OK on an unchanged name would cut it short.
+    /// </summary>
+    /// <returns>The box's text</returns>
     private static string Text()
     {
-        char* buffer = stackalloc char[MaxName + 1];
-        int length = GetWindowTextW(Frame.Item(NameId), buffer, MaxName + 1);
-        return new string(buffer, 0, Math.Max(0, length));
+        nint box = Frame.Item(NameId);
+        int length = GetWindowTextLengthW(box);
+        if (length == 0) return "";
+
+        var buffer = new char[length + 1];
+        fixed (char* p = buffer)
+        {
+            return new string(p, 0, GetWindowTextW(box, p, buffer.Length));
+        }
     }
 }
