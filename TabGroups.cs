@@ -111,10 +111,12 @@ internal static class TabGroups
     /// </summary>
     /// <param name="hidden">Whether each tab left is hidden</param>
     /// <param name="removed">Where the closed tab was, which is the index of the tab that was after it</param>
-    /// <returns>The tab; the nearest one at all if every tab's hidden</returns>
+    /// <returns>The tab; the nearest one at all if every tab's hidden, or -1 if there are none</returns>
     public static int NearestShown(IReadOnlyList<bool> hidden, int removed)
     {
         int count = hidden.Count;
+        if (count == 0) return -1;
+
         for (int distance = 0; distance < count; distance++)
         {
             int after = removed + distance, before = removed - 1 - distance;
@@ -123,6 +125,45 @@ internal static class TabGroups
         }
 
         return Math.Clamp(removed, 0, count - 1);
+    }
+
+    /// <summary>
+    /// Puts a tab in a group, or takes it out of the one it's in, moving it so every group's tabs
+    /// stay together. A group that's there already is joined by its name as it's written.
+    /// </summary>
+    /// <param name="tabs">The tabs, with each group's together, which this reorders</param>
+    /// <param name="tab">The tab</param>
+    /// <param name="group">The group, which is started if there isn't one by that name; null for none</param>
+    /// <param name="groupOf">Gets a tab's group</param>
+    /// <param name="setGroup">Sets a tab's group</param>
+    /// <returns>Whether anything changed: false if the tab isn't in the list, or is in the group already</returns>
+    public static bool Join<T>(List<T> tabs, T tab, string? group, Func<T, string?> groupOf, Action<T, string?> setGroup)
+    {
+        int index = tabs.IndexOf(tab);
+        if (index < 0) return false;
+
+        if (group is not null) group = Distinct(tabs.Select(groupOf)).Find(name => Names.Equals(name, group)) ?? group;
+        if (groupOf(tab) == group) return false;
+
+        int destination = Destination(tabs.Select(groupOf).ToList(), index, group);
+        tabs.RemoveAt(index);
+        tabs.Insert(destination, tab);
+        setGroup(tab, group);
+        return true;
+    }
+
+    /// <summary>
+    /// Moves every tab in one group into another, after the other's own tabs and in the order they were in.
+    /// </summary>
+    /// <param name="tabs">The tabs, with each group's together, which this reorders</param>
+    /// <param name="from">The group whose tabs move</param>
+    /// <param name="into">The group they join</param>
+    /// <param name="groupOf">Gets a tab's group</param>
+    /// <param name="setGroup">Sets a tab's group</param>
+    public static void Merge<T>(List<T> tabs, string from, string into, Func<T, string?> groupOf, Action<T, string?> setGroup)
+    {
+        var moving = tabs.Where(tab => groupOf(tab) is { } g && Names.Equals(g, from)).ToList();
+        foreach (var tab in moving) Join(tabs, tab, into, groupOf, setGroup);
     }
 
     private static int LastOf(List<string?> groups, string group) => groups.FindLastIndex(g => g is not null && Names.Equals(g, group));

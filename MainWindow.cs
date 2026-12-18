@@ -320,21 +320,11 @@ internal static unsafe class MainWindow
     /// <param name="group">The group, which is started if there isn't one by that name; null for none</param>
     public static void SetGroup(LogView tab, string? group)
     {
-        int index = Tabs.IndexOf(tab);
-        if (index < 0) return;
-
-        // Joining a group that's there already takes its name as it's written.
-        if (group is not null) group = GroupNames.Find(name => TabGroups.Names.Equals(name, group)) ?? group;
-        if (tab.Group == group) return;
-
         var active = Active;
-        int destination = TabGroups.Destination(Tabs.Select(t => t.Group).ToList(), index, group);
-        Tabs.RemoveAt(index);
-        Tabs.Insert(destination, tab);
-        tab.Group = group;
-        _active = active is null ? -1 : Tabs.IndexOf(active);
+        if (!TabGroups.Join(Tabs, tab, group, GroupOf, SetGroupOf)) return;
 
-        if (group is not null) Collapsed.Remove(group);
+        _active = active is null ? -1 : Tabs.IndexOf(active);
+        if (tab.Group is { } joined) Collapsed.Remove(joined);
         ForgetEmptyGroups();
         GroupsChanged();
     }
@@ -361,23 +351,28 @@ internal static unsafe class MainWindow
     }
 
     /// <summary>
-    /// Asks for a group's new name. Renaming it to another group's name puts its tabs in that group.
+    /// Asks for a group's new name. Renaming it to another group's name puts its tabs in that group,
+    /// which is collapsed if either of them was.
     /// </summary>
     /// <param name="group">The group</param>
     public static void RenameGroup(string group)
     {
         if (NameDialog.Ask(_frame, Strings.RenameGroupTitle, Strings.GroupNamePrompt, group) is not { } name || name == group) return;
 
-        var members = Tabs.Where(tab => InGroup(tab, group)).ToList();
+        bool wasCollapsed = Collapsed.Remove(group);
         if (GroupNames.Find(other => !TabGroups.Names.Equals(other, group) && TabGroups.Names.Equals(other, name)) is { } existing)
         {
-            foreach (var tab in members) SetGroup(tab, existing);
-            return;
+            var active = Active;
+            TabGroups.Merge(Tabs, group, existing, GroupOf, SetGroupOf);
+            _active = active is null ? -1 : Tabs.IndexOf(active);
+            if (wasCollapsed) Collapsed.Add(existing);
+        }
+        else
+        {
+            foreach (var tab in Tabs.Where(tab => InGroup(tab, group))) tab.Group = name;
+            if (wasCollapsed) Collapsed.Add(name);
         }
 
-        bool wasCollapsed = Collapsed.Remove(group);
-        foreach (var tab in members) tab.Group = name;
-        if (wasCollapsed) Collapsed.Add(name);
         GroupsChanged();
     }
 
@@ -396,13 +391,11 @@ internal static unsafe class MainWindow
     /// Closes every tab in a group.
     /// </summary>
     /// <param name="group">The group</param>
-    public static void CloseGroup(string group)
-    {
-        for (int i = Tabs.Count - 1; i >= 0; i--)
-        {
-            if (i < Tabs.Count && InGroup(Tabs[i], group)) Close(i);
-        }
-    }
+    public static void CloseGroup(string group) => CloseTabs(Tabs.Where(tab => InGroup(tab, group)).ToList());
+
+    private static string? GroupOf(LogView tab) => tab.Group;
+
+    private static void SetGroupOf(LogView tab, string? group) => tab.Group = group;
 
     private static bool InGroup(LogView tab, string group) => tab.Group is { } g && TabGroups.Names.Equals(g, group);
 
@@ -414,14 +407,18 @@ internal static unsafe class MainWindow
     /// <summary>
     /// Puts each group's tabs back together, keeping the tab on show.
     /// </summary>
-    private static void Regather()
+    /// <returns>Whether any tab moved</returns>
+    private static bool Regather()
     {
         var active = Active;
         var order = TabGroups.Gather(Tabs.Select(tab => tab.Group).ToList());
+        if (order.Select((tab, i) => tab == i).All(same => same)) return false;
+
         var gathered = order.Select(i => Tabs[i]).ToList();
         Tabs.Clear();
         Tabs.AddRange(gathered);
         _active = active is null ? -1 : Tabs.IndexOf(active);
+        return true;
     }
 
     /// <summary>
@@ -456,7 +453,7 @@ internal static unsafe class MainWindow
         }
 
         CloseAll();
-        var failed = OpenSession(session);
+        var failed = OpenSession(session, out _);
         SaveSession();
 
         if (failed.Count > 0) ShowError(string.Format(Strings.SessionFilesFailed, string.Join("\n", failed)));
@@ -1289,16 +1286,26 @@ internal static unsafe class MainWindow
     /// Reopens the tabs that were open last time, showing the one that was on show. A file that's
     /// gone since is left out without a fuss.
     /// </summary>
-    private static void Restore() => OpenSession(Session.Load(Session.DefaultPath));
+    /// <remarks>
+    /// A session that's been edited by hand may have a group's tabs apart, or its name in more than
+    /// one case. Once they're tidied up, the session's saved again, so the file says what's shown.
+    /// </remarks>
+    private static void Restore()
+    {
+        OpenSession(Session.Load(Session.DefaultPath), out bool tidied);
+        if (tidied) SaveSession();
+    }
 
     /// <summary>
     /// Opens a session's tabs alongside any already open, and shows the one that was on show,
     /// without saving partway through.
     /// </summary>
     /// <param name="session">The session</param>
+    /// <param name="tidied">Whether its groups had to be tidied up: tabs gathered together, or a name written alike</param>
     /// <returns>The files that couldn't be opened, each with why</returns>
-    private static List<string> OpenSession(SessionState session)
+    private static List<string> OpenSession(SessionState session, out bool tidied)
     {
+        tidied = false;
         if (session.Paths.Count == 0) return [];
 
         _restoring = true;
@@ -1311,7 +1318,7 @@ internal static unsafe class MainWindow
                 Tabs.Find(tab => tab.Path.Equals(Path.GetFullPath(session.Paths[i]), StringComparison.OrdinalIgnoreCase))?.ChooseEncoding(encoding);
             }
 
-            ApplyGroups(session);
+            tidied = ApplyGroups(session);
             string shown = session.Paths[session.Active];
             int index = Tabs.FindIndex(tab => tab.Path.Equals(shown, StringComparison.OrdinalIgnoreCase));
             if (index >= 0) Select(index, reveal: false);
@@ -1327,10 +1334,12 @@ internal static unsafe class MainWindow
     /// Puts a session's tabs in their groups, keeping each group's tabs together, and collapses the
     /// groups that were.
     /// </summary>
-    private static void ApplyGroups(SessionState session)
+    /// <returns>Whether anything had to be tidied up: tabs gathered together, or a name written alike</returns>
+    private static bool ApplyGroups(SessionState session)
     {
-        if (session.Groups is null) return;
+        if (session.Groups is null) return false;
 
+        bool renamed = false;
         for (int i = 0; i < session.Paths.Count; i++)
         {
             if (session.GroupOf(i) is not { } group) continue;
@@ -1349,16 +1358,18 @@ internal static unsafe class MainWindow
             if (Tabs.Find(tab => tab.Path.Equals(full, StringComparison.OrdinalIgnoreCase)) is { } found)
             {
                 found.Group = GroupNames.Find(name => TabGroups.Names.Equals(name, group)) ?? group;
+                renamed |= found.Group != group;
             }
         }
 
-        Regather();
+        bool moved = Regather();
         foreach (string group in TabGroups.Distinct(Tabs.Select(tab => tab.Group)))
         {
             if (session.IsCollapsed(group)) Collapsed.Add(group);
         }
 
         Layout();
+        return renamed || moved;
     }
 
     private static SessionState CurrentSession() =>
@@ -1462,12 +1473,27 @@ internal static unsafe class MainWindow
         Session.Save(Session.DefaultPath, CurrentSession());
     }
 
-    private static void Close(int index)
-    {
-        Tabs[index].Dispose();
-        Tabs.RemoveAt(index);
-        ForgetEmptyGroups();
+    private static void Close(int index) => CloseTabs([Tabs[index]]);
 
+    /// <summary>
+    /// Closes some tabs together, then shows the tab that was on show if it's still open, or else
+    /// the nearest to where they were that isn't hidden. Closing a group's tabs this way doesn't
+    /// show each of them on the way.
+    /// </summary>
+    /// <param name="closing">The tabs, in order</param>
+    private static void CloseTabs(IReadOnlyList<LogView> closing)
+    {
+        if (closing.Count == 0) return;
+
+        var active = Active;
+        int at = Tabs.IndexOf(closing[0]);
+        foreach (var tab in closing)
+        {
+            tab.Dispose();
+            Tabs.Remove(tab);
+        }
+
+        ForgetEmptyGroups();
         if (Tabs.Count == 0)
         {
             ShowNothing();
@@ -1475,11 +1501,9 @@ internal static unsafe class MainWindow
             return;
         }
 
-        if (index < _active) _active--;
-        else if (index == _active) _active = -1;
-
+        _active = active is null ? -1 : Tabs.IndexOf(active);
         Layout();
-        int next = _active >= 0 ? _active : TabGroups.NearestShown(Enumerable.Range(0, Tabs.Count).Select(IsHidden).ToList(), index);
+        int next = _active >= 0 ? _active : TabGroups.NearestShown(Enumerable.Range(0, Tabs.Count).Select(IsHidden).ToList(), at);
         Select(next, reveal: false);
     }
 

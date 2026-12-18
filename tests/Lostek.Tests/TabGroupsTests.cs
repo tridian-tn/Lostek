@@ -104,6 +104,69 @@ public class TabGroupsTests
     }
 
     [Fact]
+    public void NearestShown_NoTabs_IsMinusOne()
+    {
+        Assert.Equal(-1, TabGroups.NearestShown([], 0));
+    }
+
+    [Fact]
+    public void Join_MovesTheTabAfterTheGroup_AndTakesTheGroupsSpelling()
+    {
+        var (a, b, c) = (new Tab("a", null), new Tab("b", "MyProject"), new Tab("c", null));
+        var tabs = new List<Tab> { a, b, c };
+
+        Assert.True(Join(tabs, a, "myproject"));
+
+        Assert.Equal([b, a, c], tabs);
+        Assert.Equal("MyProject", a.Group);
+    }
+
+    [Fact]
+    public void Join_TheGroupItsInAlready_ChangesNothing()
+    {
+        var a = new Tab("a", "G");
+        var tabs = new List<Tab> { a, new("b", null) };
+
+        Assert.False(Join(tabs, a, "G"));
+        Assert.False(Join(tabs, new Tab("closed", null), "G"));
+    }
+
+    [Fact]
+    public void Join_Leaving_GoesAfterTheRestOfTheGroup()
+    {
+        var (a, b, c) = (new Tab("a", "G"), new Tab("b", "G"), new Tab("c", null));
+        var tabs = new List<Tab> { a, b, c };
+
+        Assert.True(Join(tabs, a, null));
+
+        Assert.Equal([b, a, c], tabs);
+        Assert.Null(a.Group);
+    }
+
+    [Fact]
+    public void Merge_MovesEveryTabAfterTheOtherGroupsInOrder()
+    {
+        var (a1, a2, x, b1) = (new Tab("a1", "A"), new Tab("a2", "A"), new Tab("x", null), new Tab("b1", "B"));
+        var tabs = new List<Tab> { a1, a2, x, b1 };
+
+        TabGroups.Merge(tabs, "A", "b", t => t.Group, (t, g) => t.Group = g);
+
+        Assert.Equal([x, b1, a1, a2], tabs);
+        Assert.All(new[] { a1, a2, b1 }, t => Assert.Equal("B", t.Group));
+    }
+
+    private static bool Join(List<Tab> tabs, Tab tab, string? group) => TabGroups.Join(tabs, tab, group, t => t.Group, (t, g) => t.Group = g);
+
+    private sealed class Tab(string name, string? group)
+    {
+        public string Name { get; } = name;
+
+        public string? Group { get; set; } = group;
+
+        public override string ToString() => Name;
+    }
+
+    [Fact]
     public void Distinct_ListsEachGroupOnceInOrder()
     {
         Assert.Equal(["B", "A"], TabGroups.Distinct([null, "B", "b", "A", null]));
