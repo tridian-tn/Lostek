@@ -106,6 +106,11 @@ internal sealed unsafe class LogView : IDisposable
     public bool HasUnseenChanges { get; private set; }
 
     /// <summary>
+    /// Gets or sets the named group the tab's in, which the strip shows it under; null for none.
+    /// </summary>
+    public string? Group { get; set; }
+
+    /// <summary>
     /// Gets whether the file's path no longer finds a file, as when it's been deleted or is mid-rotation.
     /// </summary>
     public bool IsMissing => _file.IsMissing;

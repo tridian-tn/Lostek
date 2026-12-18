@@ -49,6 +49,46 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public void Groups_AreSavedWithTheirTabs_AndCollapsedOnesAfter()
+    {
+        var state = new SessionState([@"C:\logs\a.log", @"C:\logs\b.log", @"C:\logs\c.log"], 0, Groups: ["MyProject", "MyProject", null], Collapsed: ["MyProject"]);
+
+        string text = Session.Format(state);
+        var read = Session.Parse(text);
+
+        Assert.Contains("tab = C:\\logs\\b.log\r\ngroup = MyProject\r\ntab = C:\\logs\\c.log\r\ncollapsed = MyProject\r\n", text);
+        Assert.Equal(state, read);
+        Assert.True(read.IsCollapsed("myproject"));
+    }
+
+    [Fact]
+    public void ASessionWithoutGroups_IsWrittenAsBefore()
+    {
+        string text = Session.Format(new SessionState([@"C:\logs\a.log"], 0));
+
+        Assert.DoesNotContain("group", text);
+        Assert.Null(Session.Parse(text).Groups);
+    }
+
+    [Fact]
+    public void Sessions_DifferingOnlyInGroups_AreNotEqual()
+    {
+        var plain = new SessionState([@"C:\logs\a.log"], 0);
+
+        Assert.NotEqual(plain, plain with { Groups = ["G"] });
+        Assert.NotEqual(plain with { Groups = ["G"] }, plain with { Groups = ["G"], Collapsed = ["G"] });
+        Assert.Equal(plain, plain with { Groups = [null] });
+    }
+
+    [Fact]
+    public void Parse_ACollapsedGroupWithNoTabs_IsDropped()
+    {
+        var read = Session.Parse("tab = C:\\a.log\ncollapsed = Gone\n");
+
+        Assert.Null(read.Collapsed);
+    }
+
+    [Fact]
     public void Format_ThenParse_GivesTheSameSession()
     {
         var state = new SessionState([@"C:\logs\app.log", @"D:\some folder\web server.log"], 1);

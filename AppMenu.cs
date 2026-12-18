@@ -50,6 +50,22 @@ internal static unsafe class AppMenu
     // View > Encoding: worked out, then each encoding in TextEncoding's order.
     private const uint DetectEncodingId = 210;
     private const uint FirstEncodingId = 211;
+
+    // Tab groups: for a tab, from its right-click menu or View > Tab group, or a group's heading.
+    private const uint NewGroupId = 220;
+    private const uint RemoveFromGroupId = 221;
+    private const uint CollapseGroupId = 222;
+    private const uint RenameGroupId = 223;
+    private const uint UngroupId = 224;
+    private const uint CloseGroupId = 225;
+    private const uint CloseMenuTabId = 226;
+
+    // The Add to group submenu's entries, one per group, from here up.
+    private const uint FirstGroupId = 3000;
+    private const int MostGroups = 100;
+
+    // View > Tab group > Expand group's entries, one per collapsed group, from here up.
+    private const uint FirstExpandId = 3200;
     private const uint CheckUpdatesId = 300;
     private const uint AboutId = 301;
 
@@ -61,6 +77,14 @@ internal static unsafe class AppMenu
     private static List<(string Name, string Path)> _sessions = [];
     private static nint _viewMenu;
     private static nint _encodingMenu;
+    private static nint _groupMenu;
+
+    // What the tab group items act on: the tab whose menu it is, or the tab on show for the View
+    // menu, and the group whose heading it is, or that tab's group.
+    private static LogView? _menuTab;
+    private static string? _menuGroup;
+    private static List<string> _groups = [];
+    private static List<string> _collapsed = [];
     private static UpdateResult? _result;
     private static int _checking;
 
@@ -88,6 +112,8 @@ internal static unsafe class AppMenu
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, NextTabId, Strings.MenuNextTab);
         Append(_viewMenu, PreviousTabId, Strings.MenuPreviousTab);
+        _groupMenu = CreatePopupMenu();
+        AppendPopup(_viewMenu, _groupMenu, Strings.MenuTabGroup);
         AppendMenuW(_viewMenu, MF_SEPARATOR, 0, null);
         Append(_viewMenu, WrapId, Strings.MenuWrap);
         Append(_viewMenu, FilterId, Strings.MenuFilterPane);
@@ -139,6 +165,7 @@ internal static unsafe class AppMenu
         }
 
         if (menu == _sessionsMenu) FillSessions();
+        if (menu == _groupMenu) FillGroupMenu();
         if (menu == _searchesMenu) FillSearches(menu);
         if (menu == _encodingMenu)
         {
@@ -200,6 +227,33 @@ internal static unsafe class AppMenu
             case FilterSearchesId: FilterPane.ShowSearchesMenu(); return true;
             case DetectEncodingId: MainWindow.ChooseEncoding(null); return true;
             case >= FirstEncodingId and < FirstEncodingId + 3: MainWindow.ChooseEncoding((TextEncoding)(id - FirstEncodingId)); return true;
+            case >= FirstGroupId when id - FirstGroupId < _groups.Count:
+                if (_menuTab is { } joining) MainWindow.SetGroup(joining, _groups[(int)(id - FirstGroupId)]);
+                return true;
+            case >= FirstExpandId when id - FirstExpandId < _collapsed.Count:
+                MainWindow.ToggleCollapsed(_collapsed[(int)(id - FirstExpandId)]);
+                return true;
+            case NewGroupId:
+                if (_menuTab is { } starting) MainWindow.NewGroup(starting);
+                return true;
+            case RemoveFromGroupId:
+                if (_menuTab is { } leaving) MainWindow.SetGroup(leaving, null);
+                return true;
+            case CloseMenuTabId:
+                if (_menuTab is { } closing) MainWindow.Close(closing);
+                return true;
+            case CollapseGroupId:
+                if (_menuGroup is { } collapsing) MainWindow.ToggleCollapsed(collapsing);
+                return true;
+            case RenameGroupId:
+                if (_menuGroup is { } renaming) MainWindow.RenameGroup(renaming);
+                return true;
+            case UngroupId:
+                if (_menuGroup is { } ungrouping) MainWindow.Ungroup(ungrouping);
+                return true;
+            case CloseGroupId:
+                if (_menuGroup is { } closingGroup) MainWindow.CloseGroup(closingGroup);
+                return true;
             case NextTabId: MainWindow.Cycle(1); return true;
             case PreviousTabId: MainWindow.Cycle(-1); return true;
             case HighlightingId: MainWindow.ShowHighlighting(); return true;
@@ -278,6 +332,101 @@ internal static unsafe class AppMenu
         }
 
         return menu;
+    }
+
+    /// <summary>
+    /// Makes the menu that right-clicking a tab shows: its group items, then Close tab. The caller
+    /// shows it and then destroys it.
+    /// </summary>
+    /// <param name="tab">The tab that was right-clicked</param>
+    /// <returns>The menu</returns>
+    public static nint CreateTabMenu(LogView tab)
+    {
+        nint menu = CreatePopupMenu();
+        AddTabGroupItems(menu, tab);
+        AppendMenuW(menu, MF_SEPARATOR, 0, null);
+        Append(menu, CloseMenuTabId, Strings.MenuCloseThisTab);
+        return menu;
+    }
+
+    /// <summary>
+    /// Makes the menu that right-clicking a group's heading shows. The caller shows it and then destroys it.
+    /// </summary>
+    /// <param name="group">The group</param>
+    /// <returns>The menu</returns>
+    public static nint CreateGroupMenu(string group)
+    {
+        _menuGroup = group;
+        nint menu = CreatePopupMenu();
+        Append(menu, CollapseGroupId, MainWindow.IsCollapsed(group) ? Strings.MenuExpandGroup : Strings.MenuCollapseGroup);
+        Append(menu, RenameGroupId, Strings.MenuRenameGroup);
+        Append(menu, UngroupId, Strings.MenuUngroup);
+        AppendMenuW(menu, MF_SEPARATOR, 0, null);
+        Append(menu, CloseGroupId, Strings.MenuCloseGroup);
+        return menu;
+    }
+
+    /// <summary>
+    /// Fills View > Tab group for the tab on show, afresh each time it opens: Add to group and
+    /// Remove from group; Collapse group for the group it's in, and Expand group listing every
+    /// collapsed group; then Rename group, Ungroup and Close the group's tabs for its group. Headings
+    /// can't have the keyboard, and Ctrl+Tab passes over a collapsed group's tabs, so this menu is
+    /// how to do from the keyboard what a heading's right-click menu does.
+    /// </summary>
+    private static void FillGroupMenu()
+    {
+        // Deleted rather than removed, so the Add to group submenu made last time goes with it.
+        while (GetMenuItemCount(_groupMenu) > 0) DeleteMenu(_groupMenu, 0, MF_BYPOSITION);
+
+        var tab = MainWindow.ActiveTab;
+        AddTabGroupItems(_groupMenu, tab);
+        _menuGroup = tab?.Group;
+        AppendMenuW(_groupMenu, MF_SEPARATOR, 0, null);
+        Append(_groupMenu, CollapseGroupId, Strings.MenuCollapseGroup);
+        CheckMenuItem(_groupMenu, CollapseGroupId, _menuGroup is { } group && MainWindow.IsCollapsed(group) ? MF_CHECKED : MF_UNCHECKED);
+        EnableMenuItem(_groupMenu, CollapseGroupId, _menuGroup is null ? MF_GRAYED : MF_ENABLED);
+
+        _collapsed = MainWindow.GroupNames.Where(MainWindow.IsCollapsed).Take(MostGroups).ToList();
+        nint expand = CreatePopupMenu();
+        for (int i = 0; i < _collapsed.Count; i++) Append(expand, FirstExpandId + (uint)i, _collapsed[i].Replace("&", "&&"));
+        AppendPopup(_groupMenu, expand, Strings.MenuExpandGroup);
+        EnableMenuItem(_groupMenu, (uint)(GetMenuItemCount(_groupMenu) - 1), MF_BYPOSITION | (_collapsed.Count == 0 ? MF_GRAYED : MF_ENABLED));
+
+        AppendMenuW(_groupMenu, MF_SEPARATOR, 0, null);
+        Append(_groupMenu, RenameGroupId, Strings.MenuRenameGroup);
+        Append(_groupMenu, UngroupId, Strings.MenuUngroup);
+        Append(_groupMenu, CloseGroupId, Strings.MenuCloseGroup);
+        foreach (uint id in (ReadOnlySpan<uint>)[RenameGroupId, UngroupId, CloseGroupId]) EnableMenuItem(_groupMenu, id, _menuGroup is null ? MF_GRAYED : MF_ENABLED);
+    }
+
+    /// <summary>
+    /// Adds a tab's group items to a menu: Add to group, listing the groups there are with the
+    /// tab's own ticked, then New group; and Remove from group.
+    /// </summary>
+    /// <param name="menu">The menu</param>
+    /// <param name="tab">The tab they act on; null for none, which greys them out</param>
+    private static void AddTabGroupItems(nint menu, LogView? tab)
+    {
+        _menuTab = tab;
+        _groups = MainWindow.GroupNames.Take(MostGroups).ToList();
+
+        nint groups = CreatePopupMenu();
+        for (int i = 0; i < _groups.Count; i++)
+        {
+            uint id = FirstGroupId + (uint)i;
+            Append(groups, id, _groups[i].Replace("&", "&&"));
+            if (tab?.Group is { } current && TabGroups.Names.Equals(current, _groups[i])) CheckMenuItem(groups, id, MF_CHECKED);
+        }
+
+        if (_groups.Count > 0) AppendMenuW(groups, MF_SEPARATOR, 0, null);
+        Append(groups, NewGroupId, Strings.MenuNewGroup);
+
+        AppendPopup(menu, groups, Strings.MenuAddToGroup);
+        Append(menu, RemoveFromGroupId, Strings.MenuRemoveFromGroup);
+
+        int count = GetMenuItemCount(menu);
+        EnableMenuItem(menu, (uint)(count - 2), MF_BYPOSITION | (tab is null ? MF_GRAYED : MF_ENABLED));
+        EnableMenuItem(menu, RemoveFromGroupId, tab?.Group is null ? MF_GRAYED : MF_ENABLED);
     }
 
     private static void AddEditItems(nint menu)

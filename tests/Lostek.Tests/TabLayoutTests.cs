@@ -53,6 +53,23 @@ public class TabLayoutTests
     }
 
     [Fact]
+    public void DownTheSide_IndentedTabsStartFurtherIn()
+    {
+        var (tabs, _) = TabLayout.Arrange([100, 100], TabPosition.Left, 600, 26, 180, indents: [0, 14]);
+
+        Assert.Equal([new TabBounds(0, 0, 180, 26), new TabBounds(14, 26, 180, 52)], tabs);
+    }
+
+    [Fact]
+    public void AlongTheTop_AGapIsLeftBeforeATab_ButNotAtTheStartOfARow()
+    {
+        var (tabs, thickness) = TabLayout.Arrange([100, 100, 100], TabPosition.Top, 220, 26, 180, gaps: [8, 8, 8]);
+
+        Assert.Equal([new TabBounds(0, 0, 100, 26), new TabBounds(108, 0, 208, 26), new TabBounds(0, 26, 100, 52)], tabs);
+        Assert.Equal(52, thickness);
+    }
+
+    [Fact]
     public void Contains_IncludesTheTopLeftAndExcludesTheBottomRight()
     {
         var bounds = new TabBounds(10, 10, 20, 20);
