@@ -1,13 +1,16 @@
 namespace Lostek;
 
 /// <summary>
-/// The tabs that were open: each file, in order, which one was on show, and any encoding chosen
-/// for a file by hand.
+/// The tabs that were open: each file, in order, which one was on show, any encoding chosen for a
+/// file by hand, and the groups the tabs were in.
 /// </summary>
 /// <param name="Paths">Each tab's file</param>
 /// <param name="Active">The index of the tab on show, or -1 when there are none</param>
 /// <param name="Encodings">Each tab's chosen encoding, null where it's worked out; null for none chosen at all</param>
-internal sealed record SessionState(IReadOnlyList<string> Paths, int Active, IReadOnlyList<TextEncoding?>? Encodings = null)
+/// <param name="Groups">Each tab's group, null where it's in none; null for no groups at all</param>
+/// <param name="Collapsed">The groups that were collapsed; null for none</param>
+internal sealed record SessionState(IReadOnlyList<string> Paths, int Active, IReadOnlyList<TextEncoding?>? Encodings = null,
+    IReadOnlyList<string?>? Groups = null, IReadOnlyList<string>? Collapsed = null)
 {
     public static readonly SessionState Empty = new([], -1);
 
@@ -18,9 +21,24 @@ internal sealed record SessionState(IReadOnlyList<string> Paths, int Active, IRe
     /// <returns>The encoding, or null if it's worked out from the file</returns>
     public TextEncoding? EncodingOf(int index) => Encodings is { } encodings && index < encodings.Count ? encodings[index] : null;
 
+    /// <summary>
+    /// Gets the group a tab was in.
+    /// </summary>
+    /// <param name="index">The tab</param>
+    /// <returns>The group's name, or null if it was in none</returns>
+    public string? GroupOf(int index) => Groups is { } groups && index < groups.Count ? groups[index] : null;
+
+    /// <summary>
+    /// Gets whether a group was collapsed.
+    /// </summary>
+    /// <param name="group">The group's name</param>
+    /// <returns>True if it was</returns>
+    public bool IsCollapsed(string group) => Collapsed?.Contains(group, TabGroups.Names) ?? false;
+
     public bool Equals(SessionState? other) =>
         other is not null && Active == other.Active && Paths.SequenceEqual(other.Paths, StringComparer.OrdinalIgnoreCase)
-        && Enumerable.Range(0, Paths.Count).All(i => EncodingOf(i) == other.EncodingOf(i));
+        && Enumerable.Range(0, Paths.Count).All(i => EncodingOf(i) == other.EncodingOf(i) && GroupOf(i) == other.GroupOf(i))
+        && (Collapsed ?? []).SequenceEqual(other.Collapsed ?? []);
 
     public override int GetHashCode() => HashCode.Combine(Active, Paths.Count);
 }
@@ -88,7 +106,10 @@ internal static class Session
         {
             text.Append("tab = ").Append(state.Paths[i]).Append("\r\n");
             if (state.EncodingOf(i) is { } encoding) text.Append("encoding = ").Append(TextEncodings.Name(encoding)).Append("\r\n");
+            if (state.GroupOf(i) is { } group) text.Append("group = ").Append(group).Append("\r\n");
         }
+
+        foreach (string group in state.Collapsed ?? []) text.Append("collapsed = ").Append(group).Append("\r\n");
 
         if (state.Active >= 0) text.Append("active = ").Append(state.Active).Append("\r\n");
         return text.ToString();
@@ -96,7 +117,8 @@ internal static class Session
 
     /// <summary>
     /// Reads a session written by <see cref="Format"/>. Lines it doesn't recognise are skipped, and
-    /// an active tab that's out of range falls back to the last. An encoding is for the tab before it.
+    /// an active tab that's out of range falls back to the last. An encoding or group is for the
+    /// tab before it.
     /// </summary>
     /// <param name="text">The file's contents</param>
     /// <returns>The session</returns>
@@ -104,6 +126,8 @@ internal static class Session
     {
         var paths = new List<string>();
         var encodings = new List<TextEncoding?>();
+        var groups = new List<string?>();
+        var collapsed = new List<string>();
         int active = -1;
         foreach (string raw in text.Split('\n'))
         {
@@ -119,10 +143,19 @@ internal static class Session
             {
                 paths.Add(value);
                 encodings.Add(null);
+                groups.Add(null);
             }
             else if (name == "encoding" && encodings.Count > 0)
             {
                 encodings[^1] = TextEncodings.Parse(value);
+            }
+            else if (name == "group" && groups.Count > 0 && value.Length > 0)
+            {
+                groups[^1] = value;
+            }
+            else if (name == "collapsed" && value.Length > 0 && !collapsed.Contains(value, TabGroups.Names))
+            {
+                collapsed.Add(value);
             }
             else if (name == "active" && int.TryParse(value, out int index))
             {
@@ -131,7 +164,10 @@ internal static class Session
         }
 
         if (paths.Count == 0) return SessionState.Empty;
-        return new SessionState(paths, active >= 0 && active < paths.Count ? active : paths.Count - 1, encodings.Any(e => e is not null) ? encodings : null);
+        // A collapsed group with no tabs in it is no group at all.
+        collapsed.RemoveAll(group => !groups.Contains(group, TabGroups.Names));
+        return new SessionState(paths, active >= 0 && active < paths.Count ? active : paths.Count - 1, encodings.Any(e => e is not null) ? encodings : null,
+            groups.Any(g => g is not null) ? groups : null, collapsed.Count > 0 ? collapsed : null);
     }
 
     /// <summary>

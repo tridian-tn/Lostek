@@ -26,6 +26,11 @@ internal static unsafe class MainWindow
 
     private static readonly Workspace Workspace = new();
     private static readonly List<LogView> Tabs = [];
+
+    /// <summary>
+    /// The tab groups that are collapsed, whose tabs the strip leaves out.
+    /// </summary>
+    private static readonly HashSet<string> Collapsed = new(TabGroups.Names);
     private static readonly TabStrip Strip = new();
     private static readonly Toolbar Bar = new();
 
@@ -286,6 +291,151 @@ internal static unsafe class MainWindow
     }
 
     /// <summary>
+    /// Closes a tab, as from its right-click menu.
+    /// </summary>
+    /// <param name="tab">The tab; nothing happens if it's been closed already</param>
+    public static void Close(LogView tab)
+    {
+        int index = Tabs.IndexOf(tab);
+        if (index >= 0) Close(index);
+    }
+
+    /// <summary>
+    /// Gets the tab on show, for the menu's tab group items; null when there's none.
+    /// </summary>
+    public static LogView? ActiveTab => Active;
+
+    /// <summary>
+    /// Gets the tab groups there are, in the order they're in along the strip.
+    /// </summary>
+    public static List<string> GroupNames => TabGroups.Distinct(Tabs.Select(tab => tab.Group));
+
+    public static bool IsCollapsed(string group) => Collapsed.Contains(group);
+
+    /// <summary>
+    /// Puts a tab in a group, or takes it out of the one it's in, moving it so each group's tabs
+    /// stay together. Joining a collapsed group expands it, so the tab doesn't just disappear.
+    /// </summary>
+    /// <param name="tab">The tab; nothing happens if it's been closed</param>
+    /// <param name="group">The group, which is started if there isn't one by that name; null for none</param>
+    public static void SetGroup(LogView tab, string? group)
+    {
+        int index = Tabs.IndexOf(tab);
+        if (index < 0) return;
+
+        // Joining a group that's there already takes its name as it's written.
+        if (group is not null) group = GroupNames.Find(name => TabGroups.Names.Equals(name, group)) ?? group;
+        if (tab.Group == group) return;
+
+        var active = Active;
+        int destination = TabGroups.Destination(Tabs.Select(t => t.Group).ToList(), index, group);
+        Tabs.RemoveAt(index);
+        Tabs.Insert(destination, tab);
+        tab.Group = group;
+        _active = active is null ? -1 : Tabs.IndexOf(active);
+
+        if (group is not null) Collapsed.Remove(group);
+        ForgetEmptyGroups();
+        GroupsChanged();
+    }
+
+    /// <summary>
+    /// Asks for a name and puts a tab in a group by it, which is a new one unless the name's taken.
+    /// </summary>
+    /// <param name="tab">The tab</param>
+    public static void NewGroup(LogView tab)
+    {
+        // The file's folder is as good a guess as any, and it's selected to type over.
+        string suggested = Path.GetFileName(Path.GetDirectoryName(tab.Path)) ?? "";
+        if (NameDialog.Ask(_frame, Strings.NewGroupTitle, Strings.GroupNamePrompt, suggested) is { } name) SetGroup(tab, name);
+    }
+
+    /// <summary>
+    /// Collapses a group, hiding its tabs behind its heading, or expands it again.
+    /// </summary>
+    /// <param name="group">The group</param>
+    public static void ToggleCollapsed(string group)
+    {
+        if (!Collapsed.Remove(group)) Collapsed.Add(group);
+        GroupsChanged();
+    }
+
+    /// <summary>
+    /// Asks for a group's new name. Renaming it to another group's name puts its tabs in that group.
+    /// </summary>
+    /// <param name="group">The group</param>
+    public static void RenameGroup(string group)
+    {
+        if (NameDialog.Ask(_frame, Strings.RenameGroupTitle, Strings.GroupNamePrompt, group) is not { } name || name == group) return;
+
+        var members = Tabs.Where(tab => InGroup(tab, group)).ToList();
+        if (GroupNames.Find(other => !TabGroups.Names.Equals(other, group) && TabGroups.Names.Equals(other, name)) is { } existing)
+        {
+            foreach (var tab in members) SetGroup(tab, existing);
+            return;
+        }
+
+        bool wasCollapsed = Collapsed.Remove(group);
+        foreach (var tab in members) tab.Group = name;
+        if (wasCollapsed) Collapsed.Add(name);
+        GroupsChanged();
+    }
+
+    /// <summary>
+    /// Takes every tab out of a group, leaving them where they are.
+    /// </summary>
+    /// <param name="group">The group</param>
+    public static void Ungroup(string group)
+    {
+        foreach (var tab in Tabs.Where(tab => InGroup(tab, group))) tab.Group = null;
+        Collapsed.Remove(group);
+        GroupsChanged();
+    }
+
+    /// <summary>
+    /// Closes every tab in a group.
+    /// </summary>
+    /// <param name="group">The group</param>
+    public static void CloseGroup(string group)
+    {
+        for (int i = Tabs.Count - 1; i >= 0; i--)
+        {
+            if (i < Tabs.Count && InGroup(Tabs[i], group)) Close(i);
+        }
+    }
+
+    private static bool InGroup(LogView tab, string group) => tab.Group is { } g && TabGroups.Names.Equals(g, group);
+
+    /// <summary>
+    /// Gets whether a tab's hidden, in a collapsed group.
+    /// </summary>
+    private static bool IsHidden(int index) => Tabs[index].Group is { } group && Collapsed.Contains(group);
+
+    /// <summary>
+    /// Puts each group's tabs back together, keeping the tab on show.
+    /// </summary>
+    private static void Regather()
+    {
+        var active = Active;
+        var order = TabGroups.Gather(Tabs.Select(tab => tab.Group).ToList());
+        var gathered = order.Select(i => Tabs[i]).ToList();
+        Tabs.Clear();
+        Tabs.AddRange(gathered);
+        _active = active is null ? -1 : Tabs.IndexOf(active);
+    }
+
+    /// <summary>
+    /// Forgets that a group was collapsed once it has no tabs left.
+    /// </summary>
+    private static void ForgetEmptyGroups() => Collapsed.RemoveWhere(group => !Tabs.Any(tab => InGroup(tab, group)));
+
+    private static void GroupsChanged()
+    {
+        Layout();
+        SaveSession();
+    }
+
+    /// <summary>
     /// Replaces the open tabs with a named session's. Any of its files that can't be opened are
     /// listed together afterwards, rather than in a box each.
     /// </summary>
@@ -339,7 +489,16 @@ internal static unsafe class MainWindow
     /// <param name="step">1 for the next, -1 for the previous</param>
     public static void Cycle(int step)
     {
-        if (Tabs.Count > 1) Select((_active + step + Tabs.Count) % Tabs.Count);
+        // Tabs hidden in a collapsed group are passed over.
+        for (int i = 1; i < Tabs.Count; i++)
+        {
+            int index = ((_active + step * i) % Tabs.Count + Tabs.Count) % Tabs.Count;
+            if (!IsHidden(index))
+            {
+                Select(index);
+                return;
+            }
+        }
     }
 
     public static void ToggleFollow() => Active?.ToggleFollow();
@@ -651,19 +810,23 @@ internal static unsafe class MainWindow
                     return 0;
                 }
 
-                var (index, onClose) = Strip.HitTest(LoWord(lParam), HiWord(lParam));
-                if (index >= 0 && onClose) Close(index);
-                else if (index >= 0) Select(index);
+                var hit = Strip.HitTest(LoWord(lParam), HiWord(lParam));
+                if (hit.IsHeading) ToggleCollapsed(hit.Group!);
+                else if (hit.Tab >= 0 && hit.OnClose) Close(hit.Tab);
+                else if (hit.Tab >= 0) Select(hit.Tab);
                 SetFocus(_view);
                 return 0;
             }
 
             case WM_MBUTTONUP:
             {
-                var (index, _) = Strip.HitTest(LoWord(lParam), HiWord(lParam));
-                if (index >= 0) Close(index);
+                var hit = Strip.HitTest(LoWord(lParam), HiWord(lParam));
+                if (hit.Tab >= 0) Close(hit.Tab);
                 return 0;
             }
+
+            case WM_CONTEXTMENU when ShowStripMenu(hwnd, lParam):
+                return 0;
 
             case WM_MOUSEMOVE:
                 Hover(hwnd, Bar.HitTest(LoWord(lParam), HiWord(lParam)), FindBar.HitTest(LoWord(lParam), HiWord(lParam)));
@@ -1013,6 +1176,29 @@ internal static unsafe class MainWindow
     }
 
     /// <summary>
+    /// Shows a tab's menu, or a group heading's, when the strip's right-clicked.
+    /// </summary>
+    /// <param name="hwnd">The frame</param>
+    /// <param name="lParam">Where the mouse is, on the screen; -1 when the menu key was used</param>
+    /// <returns>Whether it was over a tab or heading, and the menu shown</returns>
+    private static bool ShowStripMenu(nint hwnd, nint lParam)
+    {
+        // The menu key goes to the view, which has the keyboard, so there's no point to go by.
+        if (lParam == -1) return false;
+
+        var at = new POINT { x = (short)LoWord(lParam), y = (short)HiWord(lParam) };
+        var client = at;
+        ScreenToClient(hwnd, &client);
+        var hit = Strip.HitTest(client.x, client.y);
+        if (!hit.IsHeading && hit.Tab < 0) return false;
+
+        nint menu = hit.IsHeading ? AppMenu.CreateGroupMenu(hit.Group!) : AppMenu.CreateTabMenu(Tabs[hit.Tab]);
+        TrackPopupMenu(menu, TPM_RIGHTBUTTON, at.x, at.y, 0, _frame, null);
+        DestroyMenu(menu);
+        return true;
+    }
+
+    /// <summary>
     /// Puts text on the clipboard.
     /// </summary>
     /// <returns>False if the clipboard couldn't be had</returns>
@@ -1080,8 +1266,14 @@ internal static unsafe class MainWindow
         }
     }
 
-    private static void Select(int index)
+    /// <summary>
+    /// Shows a tab.
+    /// </summary>
+    /// <param name="index">The tab</param>
+    /// <param name="reveal">Expand its group if it's collapsed</param>
+    private static void Select(int index, bool reveal = true)
     {
+        if (reveal && Tabs[index].Group is { } group && Collapsed.Remove(group)) Layout();
         if (_active >= 0 && _active < Tabs.Count) Tabs[_active].IsActive = false;
         _active = index;
         Tabs[index].Activate();
@@ -1119,9 +1311,10 @@ internal static unsafe class MainWindow
                 Tabs.Find(tab => tab.Path.Equals(Path.GetFullPath(session.Paths[i]), StringComparison.OrdinalIgnoreCase))?.ChooseEncoding(encoding);
             }
 
+            ApplyGroups(session);
             string shown = session.Paths[session.Active];
             int index = Tabs.FindIndex(tab => tab.Path.Equals(shown, StringComparison.OrdinalIgnoreCase));
-            if (index >= 0) Select(index);
+            if (index >= 0) Select(index, reveal: false);
             return failed;
         }
         finally
@@ -1130,8 +1323,47 @@ internal static unsafe class MainWindow
         }
     }
 
+    /// <summary>
+    /// Puts a session's tabs in their groups, keeping each group's tabs together, and collapses the
+    /// groups that were.
+    /// </summary>
+    private static void ApplyGroups(SessionState session)
+    {
+        if (session.Groups is null) return;
+
+        for (int i = 0; i < session.Paths.Count; i++)
+        {
+            if (session.GroupOf(i) is not { } group) continue;
+
+            string full;
+            try
+            {
+                full = Path.GetFullPath(session.Paths[i]);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                continue;
+            }
+
+            // Written in another case, it's still the same group, and takes the name as it's first written.
+            if (Tabs.Find(tab => tab.Path.Equals(full, StringComparison.OrdinalIgnoreCase)) is { } found)
+            {
+                found.Group = GroupNames.Find(name => TabGroups.Names.Equals(name, group)) ?? group;
+            }
+        }
+
+        Regather();
+        foreach (string group in TabGroups.Distinct(Tabs.Select(tab => tab.Group)))
+        {
+            if (session.IsCollapsed(group)) Collapsed.Add(group);
+        }
+
+        Layout();
+    }
+
     private static SessionState CurrentSession() =>
-        new(Tabs.Select(tab => tab.Path).ToList(), _active, Tabs.Any(tab => tab.ChosenEncoding is not null) ? Tabs.Select(tab => tab.ChosenEncoding).ToList() : null);
+        new(Tabs.Select(tab => tab.Path).ToList(), _active, Tabs.Any(tab => tab.ChosenEncoding is not null) ? Tabs.Select(tab => tab.ChosenEncoding).ToList() : null,
+            Tabs.Any(tab => tab.Group is not null) ? Tabs.Select(tab => tab.Group).ToList() : null, Collapsed.Count > 0 ? [.. Collapsed.Order(TabGroups.Names)] : null);
 
     /// <summary>
     /// Asks for a session file with the Save or Open dialog, starting in the sessions folder.
@@ -1245,8 +1477,29 @@ internal static unsafe class MainWindow
         if (index < _active) _active--;
         else if (index == _active) _active = -1;
 
+        ForgetEmptyGroups();
         Layout();
-        Select(_active >= 0 ? _active : Math.Min(index, Tabs.Count - 1));
+        Select(_active >= 0 ? _active : NearestShown(Math.Min(index, Tabs.Count - 1)), reveal: false);
+    }
+
+    /// <summary>
+    /// Finds the tab nearest another that isn't hidden in a collapsed group, looking after it first.
+    /// </summary>
+    /// <param name="index">Where to start</param>
+    /// <returns>The tab, or the one started from if every tab's hidden</returns>
+    private static int NearestShown(int index)
+    {
+        for (int i = index; i < Tabs.Count; i++)
+        {
+            if (!IsHidden(i)) return i;
+        }
+
+        for (int i = index - 1; i >= 0; i--)
+        {
+            if (!IsHidden(i)) return i;
+        }
+
+        return index;
     }
 
     /// <summary>
@@ -1256,6 +1509,7 @@ internal static unsafe class MainWindow
     {
         foreach (var tab in Tabs) tab.Dispose();
         Tabs.Clear();
+        Collapsed.Clear();
         ShowNothing();
     }
 
@@ -1420,7 +1674,7 @@ internal static unsafe class MainWindow
         GetClientRect(_frame, &client);
         int top = Bar.Arrange(Workspace.Settings.Values.Toolbar, client.right);
         int find = FindBar.Arrange(client.right, client.bottom);
-        Strip.Arrange(Tabs, Workspace.Settings.Values.Tabs, client.right, client.bottom - find, top);
+        Strip.Arrange(Tabs, Collapsed, Workspace.Settings.Values.Tabs, client.right, client.bottom - find, top);
         var findBounds = FindBar.Bounds;
         InvalidateRect(_frame, &findBounds, 0);
 
@@ -1449,7 +1703,7 @@ internal static unsafe class MainWindow
         try
         {
             PaintPart(screen, Bar.Bounds, dc => Bar.Draw(dc, ToolStateOf));
-            PaintPart(screen, Strip.Bounds, dc => Strip.Draw(dc, Tabs, _active));
+            PaintPart(screen, Strip.Bounds, dc => Strip.Draw(dc, Tabs, _active, Collapsed));
             PaintPart(screen, FindBar.Bounds, FindBar.Draw);
         }
         finally

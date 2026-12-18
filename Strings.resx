@@ -547,6 +547,62 @@ Open the release page?</value>
     <value>Highlighting...</value>
     <comment>A toolbar button</comment>
   </data>
+  <data name="MenuTabGroup" xml:space="preserve">
+    <value>Tab &amp;group</value>
+    <comment>A View menu item opening the tab on show's group items. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuAddToGroup" xml:space="preserve">
+    <value>&amp;Add to group</value>
+    <comment>A menu item opening a list of tab groups to put the tab in. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuNewGroup" xml:space="preserve">
+    <value>&amp;New group...</value>
+    <comment>A menu item that asks for a name and puts the tab in a new group by it. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuRemoveFromGroup" xml:space="preserve">
+    <value>&amp;Remove from group</value>
+    <comment>A menu item taking the tab out of its group. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuCloseThisTab" xml:space="preserve">
+    <value>&amp;Close tab</value>
+    <comment>A tab's right-click menu item that closes it. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuCollapseGroup" xml:space="preserve">
+    <value>&amp;Collapse group</value>
+    <comment>A menu item hiding a group's tabs behind its heading. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuExpandGroup" xml:space="preserve">
+    <value>&amp;Expand group</value>
+    <comment>A menu item showing a collapsed group's tabs again. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuRenameGroup" xml:space="preserve">
+    <value>Re&amp;name group...</value>
+    <comment>A menu item asking for a tab group's new name. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuUngroup" xml:space="preserve">
+    <value>&amp;Ungroup</value>
+    <comment>A menu item taking every tab out of a group, leaving them open. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="MenuCloseGroup" xml:space="preserve">
+    <value>Close the group's &amp;tabs</value>
+    <comment>A menu item closing every tab in a group. A menu item: &amp; marks the letter that picks it</comment>
+  </data>
+  <data name="NewGroupTitle" xml:space="preserve">
+    <value>New group</value>
+    <comment>The title of the window asking for a new tab group's name</comment>
+  </data>
+  <data name="RenameGroupTitle" xml:space="preserve">
+    <value>Rename group</value>
+    <comment>The title of the window asking for a tab group's new name</comment>
+  </data>
+  <data name="GroupNamePrompt" xml:space="preserve">
+    <value>Group name:</value>
+    <comment>The label over the box a tab group's name is typed in</comment>
+  </data>
+  <data name="GroupCollapsed" xml:space="preserve">
+    <value>{0} ({1})</value>
+    <comment>A collapsed tab group's heading. {0} is the group's name and {1} how many tabs it has</comment>
+  </data>
   <data name="TabMissing" xml:space="preserve">
     <value>{0} (missing)</value>
     <comment>A tab whose file has gone. {0} is the file's name</comment>

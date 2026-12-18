@@ -42,7 +42,7 @@ internal static unsafe class Native
     public const uint WM_LBUTTONUP = 0x0202, WM_LBUTTONDBLCLK = 0x0203, WM_CONTEXTMENU = 0x007B, WM_CAPTURECHANGED = 0x0215;
     public const uint WM_SETCURSOR = 0x0020, WM_RBUTTONDOWN = 0x0204;
     public const int HTCLIENT = 1, MK_SHIFT = 0x0004;
-    public const uint WM_CHAR = 0x0102, WM_SETFONT = 0x0030, EM_SETSEL = 0x00B1, EN_CHANGE = 0x0300, ES_AUTOHSCROLL = 0x0080;
+    public const uint WM_CHAR = 0x0102, WM_SETFONT = 0x0030, EM_SETSEL = 0x00B1, EM_LIMITTEXT = 0x00C5, EN_CHANGE = 0x0300, ES_AUTOHSCROLL = 0x0080;
     public const int GWLP_WNDPROC = -4, SW_HIDE = 0, SW_SHOW = 5;
     public const uint CS_DBLCLKS = 0x0008, TPM_RIGHTBUTTON = 0x0002, TPM_BOTTOMALIGN = 0x0020, TPM_NONOTIFY = 0x0080, TPM_RETURNCMD = 0x0100, GMEM_MOVEABLE = 0x0002, CF_UNICODETEXT = 13;
     public const uint TME_LEAVE = 0x2;
@@ -411,6 +411,7 @@ internal static unsafe class Native
     [DllImport("user32", ExactSpelling = true)] public static extern int EnableMenuItem(nint menu, uint id, uint enable);
     [DllImport("user32", ExactSpelling = true)] public static extern int GetMenuItemCount(nint menu);
     [DllImport("user32", ExactSpelling = true)] public static extern int RemoveMenu(nint menu, uint position, uint flags);
+    [DllImport("user32", ExactSpelling = true)] public static extern int DeleteMenu(nint menu, uint position, uint flags);
     [DllImport("user32", ExactSpelling = true)] public static extern int MoveWindow(nint hwnd, int x, int y, int width, int height, int repaint);
     [DllImport("user32", ExactSpelling = true)] public static extern nint SetFocus(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] public static extern uint GetSysColor(int index);

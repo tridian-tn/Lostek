@@ -1,0 +1,86 @@
+namespace Lostek.Tests;
+
+public class TabGroupsTests
+{
+    private static readonly HashSet<string> NoneCollapsed = new(TabGroups.Names);
+
+    [Fact]
+    public void Destination_JoiningAGroup_GoesAfterItsLastTab()
+    {
+        // a, [G: b, c], d: d joins G, so it goes after c.
+        Assert.Equal(3, TabGroups.Destination([null, "G", "G", null], 3, "G"));
+
+        // a joins G from in front of it: it goes after c, which is index 2 once a's taken out.
+        Assert.Equal(2, TabGroups.Destination([null, "G", "G", null], 0, "G"));
+    }
+
+    [Fact]
+    public void Destination_JoiningAGroupByAnotherCase_FindsTheSameGroup()
+    {
+        Assert.Equal(2, TabGroups.Destination([null, "MyProject", null], 2, "myproject"));
+    }
+
+    [Fact]
+    public void Destination_StartingAGroup_StaysPut()
+    {
+        Assert.Equal(1, TabGroups.Destination([null, null, null], 1, "New"));
+    }
+
+    [Fact]
+    public void Destination_LeavingFromTheMiddleOfAGroup_GoesAfterIt()
+    {
+        // [G: a, b, c], d: b leaves, and goes after c so G stays together.
+        Assert.Equal(2, TabGroups.Destination(["G", "G", "G", null], 1, null));
+        Assert.Equal(2, TabGroups.Destination(["G", "G", "G", null], 0, null));
+    }
+
+    [Fact]
+    public void Destination_LeavingFromTheEndOfAGroup_StaysPut()
+    {
+        Assert.Equal(2, TabGroups.Destination(["G", "G", "G", null], 2, null));
+    }
+
+    [Fact]
+    public void Destination_MovingFromTheMiddleOfOneGroupToANewOne_LeavesTheOldOneTogether()
+    {
+        Assert.Equal(1, TabGroups.Destination(["A", "A", null], 0, "B"));
+    }
+
+    [Fact]
+    public void Gather_PutsEachGroupsTabsAtItsFirst()
+    {
+        Assert.Equal([0, 2, 4, 1, 3], TabGroups.Gather(["G", null, "g", null, "G"]));
+    }
+
+    [Fact]
+    public void Gather_LeavesTabsInNoGroupInOrder()
+    {
+        Assert.Equal([0, 1, 2], TabGroups.Gather([null, null, null]));
+    }
+
+    [Fact]
+    public void Items_PutsAHeadingBeforeEachGroup()
+    {
+        var items = TabGroups.Items([null, "A", "A", "B", null], NoneCollapsed);
+
+        Assert.Equal(
+            [new StripItem(0, null), new StripItem(-1, "A"), new StripItem(1, "A"), new StripItem(2, "A"), new StripItem(-1, "B"), new StripItem(3, "B"), new StripItem(4, null)],
+            items);
+    }
+
+    [Fact]
+    public void Items_LeavesOutACollapsedGroupsTabsButNotItsHeading()
+    {
+        var collapsed = new HashSet<string>(TabGroups.Names) { "a" };
+
+        var items = TabGroups.Items(["A", "A", null], collapsed);
+
+        Assert.Equal([new StripItem(-1, "A"), new StripItem(2, null)], items);
+    }
+
+    [Fact]
+    public void Distinct_ListsEachGroupOnceInOrder()
+    {
+        Assert.Equal(["B", "A"], TabGroups.Distinct([null, "B", "b", "A", null]));
+    }
+}
